@@ -22,6 +22,18 @@ export const fadeAndScaleIn = keyframes`
   }
 `;
 
+export const fadeAndScaleOut = keyframes`
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(.98);
+  }
+`;
+
 export const fadeAndSlideDown = keyframes`
   from {
     opacity: 0;

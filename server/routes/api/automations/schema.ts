@@ -7,7 +7,8 @@ import {
 import { AutomationValidation } from "@shared/validations";
 import { BaseSchema } from "../schema";
 
-const NameSchema = z
+/** The name of an automation. */
+export const AutomationNameSchema = z
   .string()
   .trim()
   .min(1)
@@ -15,7 +16,7 @@ const NameSchema = z
 
 // The shape of triggers and actions is defined once, in the shared sanitizer,
 // which also drops unknown keys.
-const TriggerSchema = z
+export const AutomationTriggerSchema = z
   .record(z.string(), z.json())
   .transform((value, ctx): AutomationTrigger => {
     const trigger = sanitizeAutomationTrigger(value);
@@ -30,7 +31,7 @@ const TriggerSchema = z
     return trigger;
   });
 
-const ActionsSchema = z
+export const AutomationActionsSchema = z
   .array(z.record(z.string(), z.json()))
   .min(1)
   .max(AutomationValidation.maxActions)
@@ -61,13 +62,13 @@ export const AutomationsCreateSchema = BaseSchema.extend({
     /** The collection that the automation belongs to. */
     collectionId: z.uuid(),
     /** The name shown to users. */
-    name: NameSchema,
+    name: AutomationNameSchema,
     /** Whether the automation runs, true by default. */
     enabled: z.boolean().optional(),
     /** What makes the automation run. */
-    trigger: TriggerSchema,
+    trigger: AutomationTriggerSchema,
     /** What the automation does, in order. */
-    actions: ActionsSchema,
+    actions: AutomationActionsSchema,
   }),
 });
 
@@ -77,13 +78,13 @@ export const AutomationsUpdateSchema = BaseSchema.extend({
   body: z.object({
     id: z.uuid(),
     /** The name shown to users. */
-    name: NameSchema.optional(),
+    name: AutomationNameSchema.optional(),
     /** Whether the automation runs. */
     enabled: z.boolean().optional(),
     /** What makes the automation run. */
-    trigger: TriggerSchema.optional(),
+    trigger: AutomationTriggerSchema.optional(),
     /** What the automation does, in order. */
-    actions: ActionsSchema.optional(),
+    actions: AutomationActionsSchema.optional(),
   }),
 });
 

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import styled from "styled-components";
 import { s } from "@shared/styles";
-import type { PropertyDefinition } from "@shared/types";
+import type { PropertyDefinition, RelationConfig } from "@shared/types";
 import { PropertyType, RollupAggregate } from "@shared/types";
 import { evaluatePropertyFormula } from "@shared/utils/propertyFormula";
 import { PropertyValidation } from "@shared/validations";
@@ -15,6 +15,7 @@ import Flex from "~/components/Flex";
 import NudeButton from "~/components/NudeButton";
 import Text from "~/components/Text";
 import Tooltip from "~/components/Tooltip";
+import useStores from "~/hooks/useStores";
 import { usePropertyTypeNames, useRollupAggregateNames } from "./propertyTypes";
 
 interface SettingsProps {
@@ -269,6 +270,15 @@ export const PropertySettings = observer(function PropertySettings_({
           </>
         ))}
 
+      {definition.type === PropertyType.Relation && (
+        <RelationFields
+          id={definition.id}
+          collection={collection}
+          relation={definition.relation}
+          onChange={(relation) => save({ relation })}
+        />
+      )}
+
       {definition.type === PropertyType.Formula && (
         <FormulaField
           key={definition.formula ?? ""}
@@ -311,6 +321,82 @@ export const PropertySettings = observer(function PropertySettings_({
         {confirmDelete ? t("Confirm delete") : t("Delete property")}
       </Button>
     </Flex>
+  );
+});
+
+interface RelationFieldsProps {
+  /** The id of the property, or a name for a property that is being added. */
+  id: string;
+  /** The collection that defines the relation. */
+  collection: Collection;
+  /** The configuration of the relation. */
+  relation: RelationConfig | undefined;
+  /** Called with the changed configuration. */
+  onChange: (relation: RelationConfig) => void;
+}
+
+/**
+ * The settings of a relation: the collection whose documents can be related,
+ * and whether the related documents show the relation too.
+ */
+const RelationFields = observer(function RelationFields_({
+  id,
+  collection,
+  relation,
+  onChange,
+}: RelationFieldsProps) {
+  const { t } = useTranslation();
+  const { collections } = useStores();
+  const targetId = relation?.collectionId ?? "";
+  const isTwoWay = relation?.twoWay ?? !!relation?.pairedWith;
+  const canPair = !!targetId && targetId !== collection.id;
+
+  return (
+    <>
+      <Field>
+        <FieldLabel htmlFor={`relation-target-${id}`}>
+          {t("Related to")}
+        </FieldLabel>
+        <SelectField
+          id={`relation-target-${id}`}
+          value={targetId}
+          onChange={(event) =>
+            onChange({ collectionId: event.currentTarget.value || undefined })
+          }
+        >
+          <option value="">{t("Any document")}</option>
+          {collections.orderedData.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </SelectField>
+      </Field>
+      <Tooltip
+        content={
+          canPair
+            ? t(
+                "Adds a property to the related collection that lists the documents that point to each document."
+              )
+            : t("Choose another collection to relate to first.")
+        }
+      >
+        <CheckboxLabel>
+          <input
+            type="checkbox"
+            checked={canPair && isTwoWay}
+            disabled={!canPair}
+            onChange={(event) =>
+              onChange({
+                collectionId: targetId,
+                twoWay: event.currentTarget.checked,
+              })
+            }
+          />
+          {t("Show on related documents")}
+        </CheckboxLabel>
+      </Tooltip>
+    </>
   );
 });
 
@@ -394,6 +480,7 @@ export const PropertyNew = observer(function PropertyNew_({
   const typeNames = usePropertyTypeNames();
   const [name, setName] = React.useState("");
   const [type, setType] = React.useState(PropertyType.Text);
+  const [relation, setRelation] = React.useState<RelationConfig>({});
   const [isSaving, setSaving] = React.useState(false);
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -410,8 +497,9 @@ export const PropertyNew = observer(function PropertyNew_({
 
     setSaving(true);
     try {
-      const definition = await collection.addProperty(name, type);
+      const definition = await collection.addProperty(name, type, relation);
       setName("");
+      setRelation({});
       onAdd?.(definition);
     } catch {
       toast.error(t("The property could not be saved."));
@@ -456,6 +544,14 @@ export const PropertyNew = observer(function PropertyNew_({
             ))}
           </SelectField>
         </Field>
+        {type === PropertyType.Relation && (
+          <RelationFields
+            id="new"
+            collection={collection}
+            relation={relation}
+            onChange={setRelation}
+          />
+        )}
         <Button type="submit" disabled={!name.trim() || isSaving}>
           {t("Add property")}
         </Button>
@@ -530,6 +626,14 @@ const SelectField = styled.select`
   &:focus {
     border-color: ${s("inputBorderFocused")};
   }
+`;
+
+const CheckboxLabel = styled.label`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: ${s("textSecondary")};
+  font-size: 14px;
 `;
 
 const OptionRow = styled.div`

@@ -21,6 +21,7 @@ import Keys from "~/editor/extensions/Keys";
 import MentionMenuExtension from "~/editor/extensions/MentionMenu";
 import PasteHandler from "~/editor/extensions/PasteHandler";
 import PreventTab from "~/editor/extensions/PreventTab";
+import BlockContextMenuExtension from "./BlockContextMenu";
 import SelectionToolbarExtension from "~/editor/extensions/SelectionToolbar";
 import SmartText from "~/editor/extensions/SmartText";
 import TableFilterExtension from "~/editor/extensions/TableFilter";
@@ -48,6 +49,7 @@ export const withUIExtensions = (nodes: Nodes) => [
   HoverPreviewsExtension,
   SuggestionToolbarExtension,
   SelectionToolbarExtension,
+  BlockContextMenuExtension,
   TableFilterExtension,
   CommentGutterExtension,
   DiagramsExtension,

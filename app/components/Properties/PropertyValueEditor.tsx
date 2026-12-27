@@ -619,6 +619,16 @@ const RelationPicker = observer(function RelationPicker_({
   const [results, setResults] = React.useState<string[]>([]);
   const ids = React.useMemo(() => (Array.isArray(value) ? value : []), [value]);
   const missing = ids.filter((id) => !documents.get(id)).join(",");
+  const targetId = definition.relation?.collectionId;
+
+  // The documents of the related collection are offered before a search.
+  React.useEffect(() => {
+    if (open && targetId) {
+      void documents
+        .fetchPage({ collectionId: targetId })
+        .catch(() => undefined);
+    }
+  }, [documents, open, targetId]);
 
   // Related documents that the user cannot read stay hidden.
   React.useEffect(() => {
@@ -635,7 +645,12 @@ const RelationPicker = observer(function RelationPicker_({
     const timeout = setTimeout(async () => {
       try {
         const found = query.trim()
-          ? await documents.searchTitles({ query: query.trim() })
+          ? await documents.searchTitles({
+              query: query.trim(),
+              filters: targetId
+                ? [{ field: "collectionId", operator: "eq", value: targetId }]
+                : undefined,
+            })
           : [];
         if (!cancelled) {
           setResults(found.map((result) => result.document.id));
@@ -649,7 +664,7 @@ const RelationPicker = observer(function RelationPicker_({
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [documents, open, query]);
+  }, [documents, open, query, targetId]);
 
   const toggle = (id: string) => {
     const next = ids.includes(id)
@@ -662,10 +677,13 @@ const RelationPicker = observer(function RelationPicker_({
   const candidates = (
     query.trim()
       ? results
-      : documents.recentlyUpdated.slice(0, maxResults).map((d) => d.id)
+      : (targetId
+          ? documents.recentlyUpdatedInCollection(targetId)
+          : documents.recentlyUpdated
+        ).map((d) => d.id)
   )
     .map((id) => documents.get(id))
-    .filter((d) => !!d)
+    .filter((d) => !!d && (!targetId || d.collectionId === targetId))
     .slice(0, maxResults);
 
   const links = related.length ? (

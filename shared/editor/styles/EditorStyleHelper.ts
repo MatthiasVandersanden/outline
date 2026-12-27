@@ -122,6 +122,9 @@ export class EditorStyleHelper {
   /** Toggle block folded state */
   static readonly toggleBlockFolded = "folded";
 
+  /** Toggle block that was unfolded a moment ago, while its content appears */
+  static readonly toggleBlockUnfolding = "unfolding";
+
   // Notices
 
   /** Notice block wrapper */

@@ -12,7 +12,7 @@ import Scrollable from "~/components/Scrollable";
 import Text from "~/components/Text";
 import useMobile from "~/hooks/useMobile";
 import usePrevious from "~/hooks/usePrevious";
-import { fadeAndScaleIn, fadeIn } from "~/styles/animations";
+import { fadeAndScaleIn, fadeIn, fadeOut } from "~/styles/animations";
 import Desktop from "~/utils/Desktop";
 import ErrorBoundary from "./ErrorBoundary";
 import Tooltip from "./Tooltip";
@@ -131,9 +131,17 @@ const StyledOverlay = styled(Dialog.Overlay)`
   background-color: ${(props) => props.theme.modalBackdrop} !important;
   z-index: ${depths.overlay};
   animation: ${fadeIn} 200ms ease;
+
+  &[data-state="closed"] {
+    animation: ${fadeOut} 150ms ease;
+  }
 `;
 
 const StyledContent = styled(Dialog.Content)`
+  &[data-state="closed"] {
+    animation: ${fadeOut} 150ms ease;
+  }
+
   position: fixed;
   top: 0;
   left: 0;

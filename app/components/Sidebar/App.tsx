@@ -20,7 +20,8 @@ import usePolicy from "~/hooks/usePolicy";
 import useStores from "~/hooks/useStores";
 import TeamMenu from "~/menus/TeamMenu";
 import * as Scenes from "~/routes/scenes";
-import { homePath, searchPath } from "~/utils/routeHelpers";
+import { NetworkIcon } from "~/components/Icons/NetworkIcon";
+import { graphPath, homePath, searchPath } from "~/utils/routeHelpers";
 import TeamLogo from "../TeamLogo";
 import Tooltip from "../Tooltip";
 import Sidebar from "./Sidebar";
@@ -135,6 +136,12 @@ function AppSidebar() {
               onClickIntent={Scenes.Search.preload}
             />
             {can.createDocument && <DraftsLink />}
+            <SidebarLink
+              to={graphPath()}
+              icon={<NetworkIcon />}
+              label={t("Graph")}
+              onClickIntent={Scenes.Graph.preload}
+            />
           </Section>
         </Overflow>
         <Scrollable flex shadow ref={setScrollArea}>

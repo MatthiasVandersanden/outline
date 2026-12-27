@@ -1,13 +1,20 @@
+import { randomUUID } from "node:crypto";
 import { difference } from "es-toolkit";
 import { z } from "zod";
 import { Sequelize, Op, type WhereOptions } from "sequelize";
 import type { McpServer } from "@modelcontextprotocol/server";
+import collectionPropertiesUpdater from "@server/commands/collectionPropertiesUpdater";
+import { ValidationError } from "@server/errors";
 import { Collection, Team } from "@server/models";
 import { buildWhere } from "@server/models/helpers/Filters";
+import { CollectionsUpdateSchema } from "@server/routes/api/collections/schema";
 import { sequelize } from "@server/storage/database";
 import { authorize, can } from "@server/policies";
 import { presentCollection as presentCollectionBase } from "@server/presenters";
 import AuthenticationHelper from "@shared/helpers/AuthenticationHelper";
+import { colorPalette } from "@shared/constants";
+import type { PropertyDefinition } from "@shared/types";
+import { PropertyType, RollupAggregate } from "@shared/types";
 import { UrlHelper } from "@shared/utils/UrlHelper";
 import {
   CollectionValidation,
@@ -25,6 +32,118 @@ import {
   pathToUrl,
   withTracing,
 } from "../util";
+
+const propertiesInput = z
+  .array(
+    z.object({
+      id: optionalString().describe(
+        "The id of an existing property. Omit to add a new property."
+      ),
+      name: z.string().describe("The name of the property."),
+      type: z
+        .enum(PropertyType)
+        .describe(
+          "The type of the property. The type of an existing property cannot be changed to or from uniqueId."
+        ),
+      options: z
+        .array(
+          z.object({
+            id: optionalString().describe(
+              "The id of an existing option. Omit to add a new option."
+            ),
+            name: z.string().describe("The name of the option."),
+            color: optionalString().describe(
+              "The hex color of the option. A color is picked when omitted."
+            ),
+          })
+        )
+        .optional()
+        .describe("The choices of a select or multiSelect property."),
+      formula: optionalString().describe(
+        'The expression of a formula property, e.g. round(prop("Words") / 200).'
+      ),
+      prefix: optionalString().describe(
+        'The text before the number of a uniqueId property, e.g. "KB".'
+      ),
+      relation: z
+        .object({
+          collectionId: optionalString().describe(
+            "The id of the collection whose documents can be related. Omit to allow any document."
+          ),
+          twoWay: z
+            .boolean()
+            .optional()
+            .describe(
+              "True to also show the relation on the related documents, as a paired property of the related collection. False ends the pairing."
+            ),
+        })
+        .optional()
+        .describe("The configuration of a relation property."),
+      rollup: z
+        .object({
+          relationId: z
+            .string()
+            .describe("The id of the relation property to follow."),
+          propertyId: z
+            .string()
+            .nullable()
+            .describe(
+              "The id of the property of the related documents to combine, null to count the documents."
+            ),
+          aggregate: z.enum(RollupAggregate),
+        })
+        .optional()
+        .describe("The configuration of a rollup property."),
+    })
+  )
+  .optional()
+  .describe(
+    "The complete list of properties that the documents of the collection can have, replacing the existing list. These are the columns of the databases in the collection. Read the current list from propertyDefinitions in list_collections first and send it back with your changes: a property that is left out is removed and its values are no longer shown."
+  );
+
+/**
+ * Makes an id for a property or an option, the way the app does.
+ *
+ * @returns a short random id.
+ */
+function propertyId(): string {
+  return randomUUID().replace(/-/g, "").slice(0, 10);
+}
+
+/**
+ * Turns the properties given to a tool into property definitions: new
+ * properties and options get an id, and the result passes the same checks as
+ * the REST API.
+ *
+ * @param input - the properties as given to the tool.
+ * @returns the definitions to store.
+ * @throws {ValidationError} if a definition is not valid.
+ */
+function toPropertyDefinitions(
+  input: NonNullable<z.infer<typeof propertiesInput>>
+): PropertyDefinition[] {
+  const definitions = input.map((property) => ({
+    ...property,
+    id: property.id ?? propertyId(),
+    options: property.options?.map((option, index) => ({
+      ...option,
+      id: option.id ?? propertyId(),
+      color: option.color ?? colorPalette[index % colorPalette.length],
+    })),
+  }));
+
+  const result =
+    CollectionsUpdateSchema.shape.body.shape.propertyDefinitions.safeParse(
+      definitions
+    );
+  if (!result.success) {
+    const [issue] = result.error.issues;
+    throw ValidationError(
+      `properties${issue.path.length ? `.${issue.path.join(".")}` : ""}: ${issue.message}`
+    );
+  }
+  return result.data ?? [];
+}
 
 /**
  * Presents a collection for a tool response. Includes a markdown description
@@ -302,6 +421,7 @@ export function collectionTools(server: McpServer, scopes: string[]) {
             .describe(
               "The complete list of IDs of users responsible for the collection, replacing any existing owners. Pass an empty array to remove all owners. Owners must be members or admins of the workspace, use list_users to find user IDs."
             ),
+          properties: propertiesInput,
         }),
       },
       withTracing("update_collection", async (input, context) => {
@@ -339,6 +459,13 @@ export function collectionTools(server: McpServer, scopes: string[]) {
             if (input.color !== undefined) {
               collection.color = input.color;
             }
+            if (input.properties !== undefined) {
+              collection.propertyDefinitions =
+                await collectionPropertiesUpdater(ctx, {
+                  collection,
+                  definitions: toPropertyDefinitions(input.properties),
+                });
+            }
 
             // A write that changes nothing must fail loud rather than return a
             // success the caller would read as a completed write — the request
@@ -363,6 +490,9 @@ export function collectionTools(server: McpServer, scopes: string[]) {
                 id: collection.id,
                 name: collection.name,
                 url: collection.path,
+              }),
+              ...(input.properties !== undefined && {
+                propertyDefinitions: collection.propertyDefinitions ?? [],
               }),
             });
           });

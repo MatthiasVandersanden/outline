@@ -1,5 +1,5 @@
 import { DeprecationValidation } from "@shared/validations";
-import { CollectionPermission } from "@shared/types";
+import { CollectionPermission, PropertyType } from "@shared/types";
 import { Collection, UserMembership } from "@server/models";
 import {
   buildAdmin,
@@ -384,4 +384,76 @@ describe("delete_collection", () => {
       );
     }
   );
+});
+
+describe("update_collection properties", () => {
+  it("adds, keeps and removes properties, giving new ones an id", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      userId: user.id,
+      propertyDefinitions: [
+        { id: "words", name: "Words", type: PropertyType.Number },
+        { id: "old", name: "Old", type: PropertyType.Text },
+      ],
+    });
+
+    const res = await callMcpTool(server, accessToken, "update_collection", {
+      id: collection.id,
+      properties: [
+        { id: "words", name: "Word count", type: "number" },
+        {
+          name: "Status",
+          type: "select",
+          options: [{ name: "Draft" }, { name: "Done", color: "#00D084" }],
+        },
+      ],
+    });
+
+    expect(res?.result?.isError).toBeFalsy();
+    await collection.reload();
+    const definitions = collection.propertyDefinitions ?? [];
+    expect(definitions.map((d) => d.name)).toEqual(["Word count", "Status"]);
+    expect(definitions[0].id).toEqual("words");
+    expect(definitions[1].id).toMatch(/^[a-f0-9]{10}$/);
+    expect(definitions[1].options?.map((o) => o.name)).toEqual([
+      "Draft",
+      "Done",
+    ]);
+    expect(definitions[1].options?.[0].id).toMatch(/^[a-f0-9]{10}$/);
+    expect(definitions[1].options?.[1].color).toEqual("#00D084");
+    expect(
+      JSON.parse(res?.result?.content?.[0]?.text ?? "{}").propertyDefinitions
+    ).toHaveLength(2);
+  });
+
+  it("rejects definitions that are not valid and a change to a unique ID", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      userId: user.id,
+      propertyDefinitions: [
+        { id: "words", name: "Words", type: PropertyType.Number },
+      ],
+    });
+
+    for (const properties of [
+      [{ id: "title", name: "Reserved", type: "text" }],
+      [
+        { id: "same", name: "A", type: "text" },
+        { id: "same", name: "B", type: "text" },
+      ],
+      [{ id: "words", name: "Words", type: "uniqueId" }],
+    ]) {
+      const res = await callMcpTool(server, accessToken, "update_collection", {
+        id: collection.id,
+        properties,
+      });
+      expect(res?.result?.isError).toBe(true);
+    }
+    await collection.reload();
+    expect(collection.propertyDefinitions).toEqual([
+      { id: "words", name: "Words", type: PropertyType.Number },
+    ]);
+  });
 });

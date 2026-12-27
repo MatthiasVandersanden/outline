@@ -875,6 +875,7 @@ export default class Document extends ArchivableModel implements Searchable {
         this.properties = res.data.properties ?? {};
         this.updatedAt = res.data.updatedAt;
       });
+      this.refreshRelated(previous, next);
     } catch (err) {
       runInAction(() => {
         this.properties = previous;
@@ -882,6 +883,35 @@ export default class Document extends ArchivableModel implements Searchable {
       throw err;
     }
   };
+
+  /**
+   * Load the documents again that a two-way relation of this document gained
+   * or lost, as the server changed their side of the relation.
+   *
+   * @param previous The property values before the change.
+   * @param next The property values after the change.
+   */
+  refreshRelated(previous: PropertyValues, next: PropertyValues) {
+    const definitions = this.collection?.propertyDefinitions ?? [];
+
+    for (const definition of definitions) {
+      if (!definition.relation?.pairedWith) {
+        continue;
+      }
+      const before = previous[definition.id];
+      const after = next[definition.id];
+      const beforeIds = Array.isArray(before) ? before : [];
+      const afterIds = Array.isArray(after) ? after : [];
+      const changed = [
+        ...beforeIds.filter((id) => !afterIds.includes(id)),
+        ...afterIds.filter((id) => !beforeIds.includes(id)),
+      ];
+
+      for (const id of changed) {
+        void this.store.fetch(id, { force: true }).catch(() => undefined);
+      }
+    }
+  }
 
   /**
    * Add an emoji as a reaction of the current user to this document. The

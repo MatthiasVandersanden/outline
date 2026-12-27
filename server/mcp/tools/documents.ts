@@ -9,10 +9,15 @@ import documentMover from "@server/commands/documentMover";
 import { resolvePersonalCollectionId } from "@server/commands/personalCollectionLoader";
 import documentRestorer from "@server/commands/documentRestorer";
 import documentUpdater from "@server/commands/documentUpdater";
+import documentVerifier from "@server/commands/documentVerifier";
 import { Collection, Document, SearchQuery, Template } from "@server/models";
 import { SearchQuerySource } from "@server/models/SearchQuery";
 import { combineFilters } from "@server/models/helpers/Filters";
 import DocumentImportTask from "@server/queues/tasks/DocumentImportTask";
+import {
+  DocumentsUpdateSchema,
+  DocumentsVerifySchema,
+} from "@server/routes/api/documents/schema";
 import { sequelize } from "@server/storage/database";
 import { authorize, can } from "@server/policies";
 import {
@@ -41,6 +46,21 @@ import { ValidationError } from "@server/errors";
 import { TextEditMode } from "@shared/types";
 import type { Filter } from "@shared/helpers/FilterHelper";
 import SearchProviderManager from "@server/utils/SearchProviderManager";
+
+// The same checks as the REST API, so that both accept the same values.
+const updateFields = DocumentsUpdateSchema.in.shape.body.shape;
+
+const tagsInput = updateFields.tags.describe(
+  "The complete list of tags of the document, replacing the existing ones. Pass an empty array to remove all tags. Use list_tags to see the tags that are in use."
+);
+
+const propertiesInput = updateFields.properties.describe(
+  "Values of the properties that the collection of the document defines, by property id. Only the given properties change, null clears one. Read the definitions and their ids from propertyDefinitions in list_collections or from list_database_rows. A select takes an option id, a multi-select, user or relation an array of ids, a date YYYY-MM-DD, a checkbox a boolean. Formula, rollup, unique ID and created/edited properties are calculated and cannot be set."
+);
+
+const coverImageInput = updateFields.coverImage.describe(
+  'The cover shown above the title: a color as "color:#RRGGBB", or an HTTPS image URL. Set to null to remove.'
+);
 
 /**
  * Presents a document for a tool response. Adds MCP-specific fields
@@ -397,7 +417,7 @@ export function documentTools(server: McpServer, scopes: string[]) {
       "create_document",
       {
         title: "Create document",
-        description: `Creates a new document from markdown or HTML content. Requires a collectionId to place the document in a collection, or parentDocumentId to nest it under an existing document. Use the collectionId "${PersonalCollectionId}" to place the document in the user's personal collection, which only they can see and which is created if it does not exist yet. Pass a templateId (from list_templates) to pre-fill the document from a template; the template's content is used unless text is also provided.`,
+        description: `Creates a new document from markdown or HTML content. Requires a collectionId to place the document in a collection, or parentDocumentId to nest it under an existing document. A document nested under a page with a database block is a row of that database; pass properties to fill in its columns. Use the collectionId "${PersonalCollectionId}" to place the document in the user's personal collection, which only they can see and which is created if it does not exist yet. Pass a templateId (from list_templates) to pre-fill the document from a template; the template's content is used unless text is also provided.`,
         annotations: {
           destructiveHint: false,
           idempotentHint: false,
@@ -459,11 +479,23 @@ export function documentTools(server: McpServer, scopes: string[]) {
             .describe(
               "The IDs of users responsible for the document. Owners must be members or admins of the workspace, use list_users to find user IDs."
             ),
+          tags: tagsInput,
+          properties: propertiesInput,
+          coverImage: coverImageInput,
         }),
       },
       withTracing("create_document", async (input, context) => {
         try {
           const { collectionId, parentDocumentId, templateId } = input;
+          if (
+            input.format === "html" &&
+            (input.tags || input.properties || input.coverImage)
+          ) {
+            throw ValidationError(
+              "tags, properties and coverImage cannot be set with format html. Create the document first, then set them with update_document."
+            );
+          }
+
           const ctx = buildAPIContext(context);
           const { user } = ctx.auth;
 
@@ -508,7 +540,7 @@ export function documentTools(server: McpServer, scopes: string[]) {
                   ctx.transaction = transaction;
                   ctx.transaction = transaction;
 
-                  return documentCreator(ctx, {
+                  const created = await documentCreator(ctx, {
                     title: input.title,
                     text: input.text,
                     icon: input.icon,
@@ -519,6 +551,8 @@ export function documentTools(server: McpServer, scopes: string[]) {
                     template,
                     fullWidth: input.fullWidth,
                     ownerIds: input.ownerIds,
+                    tags: input.tags,
+                    coverImage: input.coverImage ?? undefined,
                     sourceMetadata: input.sourceFileName
                       ? {
                           fileName: input.sourceFileName,
@@ -526,6 +560,16 @@ export function documentTools(server: McpServer, scopes: string[]) {
                         }
                       : undefined,
                   });
+
+                  // The values are checked against the definitions of the
+                  // collection, a value that is not valid rolls the creation back.
+                  return input.properties &&
+                    Object.keys(input.properties).length
+                    ? documentUpdater(ctx, {
+                        document: created,
+                        properties: input.properties,
+                      })
+                    : created;
                 });
 
           const breadcrumb = await getDocumentBreadcrumb(document, user);
@@ -733,6 +777,15 @@ export function documentTools(server: McpServer, scopes: string[]) {
             .describe(
               "The complete list of IDs of users responsible for the document, replacing any existing owners. Pass an empty array to remove all owners. Owners must be members or admins of the workspace, use list_users to find user IDs."
             ),
+          tags: tagsInput,
+          properties: propertiesInput,
+          coverImage: coverImageInput,
+          locked: z
+            .boolean()
+            .optional()
+            .describe(
+              "Set to true to lock the content of the document against edits, or false to unlock it. The content and the properties of a locked document cannot be changed in the same call that unlocks it."
+            ),
           includeContent: z
             .boolean()
             .optional()
@@ -808,6 +861,11 @@ export function documentTools(server: McpServer, scopes: string[]) {
             authorize(user, "update", document);
             if (input.ownerIds) {
               authorize(user, "manageOwners", document);
+            }
+            if (input.properties && document.isLocked) {
+              throw ValidationError(
+                "The document is locked and its properties cannot be changed"
+              );
             }
 
             // The collection is only used when publishing a draft that has
@@ -1035,6 +1093,124 @@ export function documentTools(server: McpServer, scopes: string[]) {
           return error(message);
         }
       })
+    );
+  }
+
+  if (AuthenticationHelper.canAccess("documents.tags", scopes)) {
+    server.registerTool(
+      "list_tags",
+      {
+        title: "List tags",
+        description:
+          "Lists the tags that are used on published documents the user has access to, with the number of documents for each, most used first. Set the tags of a document with the tags parameter of create_document or update_document.",
+        annotations: {
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+          readOnlyHint: true,
+        },
+        inputSchema: z.object({}),
+      },
+      withTracing("list_tags", async (_input, extra) => {
+        try {
+          const user = getActorFromContext(extra);
+          return success(await Document.tagCounts(user));
+        } catch (message) {
+          return error(message);
+        }
+      })
+    );
+  }
+
+  if (AuthenticationHelper.canAccess("documents.verify", scopes)) {
+    server.registerTool(
+      "verify_document",
+      {
+        title: "Verify document",
+        description:
+          "Marks a document as verified by the current user, who is then responsible for keeping it up to date, or removes the verification. A verification can expire, the verifier is notified when it does. Verifying does not change the content of the document.",
+        annotations: {
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+          readOnlyHint: false,
+        },
+        inputSchema: z.object({
+          id: z
+            .string()
+            .describe("The unique identifier of the document to verify."),
+          verified: z
+            .boolean()
+            .optional()
+            .describe(
+              "Defaults to true. Set to false to remove the verification."
+            ),
+          expiresAt: z
+            .string()
+            .nullish()
+            .describe(
+              "When the verification expires, as an ISO 8601 date in the future. Omit or set to null for a verification that does not expire."
+            ),
+        }),
+      },
+      withTracing(
+        "verify_document",
+        async ({ id, verified, ...input }, context) => {
+          try {
+            const isVerified = verified !== false;
+            if (!isVerified) {
+              authorizeScope("documents.unverify", scopes);
+            }
+
+            // The same check as the REST API: a date that is in the future.
+            const expiry =
+              DocumentsVerifySchema.shape.body.shape.expiresAt.safeParse(
+                input.expiresAt || null
+              );
+            if (!expiry.success) {
+              throw ValidationError(
+                "expiresAt must be an ISO 8601 date in the future"
+              );
+            }
+            const expiresAt = expiry.data;
+
+            const ctx = buildAPIContext(context);
+            const { user } = ctx.auth;
+
+            const document = await sequelize.transaction(
+              async (transaction) => {
+                ctx.transaction = transaction;
+
+                const document = await Document.findByPk(id, {
+                  userId: user.id,
+                  rejectOnEmpty: true,
+                  transaction,
+                });
+                authorize(user, isVerified ? "verify" : "unverify", document);
+
+                return documentVerifier(ctx, {
+                  document,
+                  verified: isVerified,
+                  expiresAt,
+                });
+              }
+            );
+
+            return success({
+              success: true,
+              ...pathToUrl(user.team, {
+                id: document.id,
+                title: document.title,
+                url: document.url,
+              }),
+              verifiedAt: document.verifiedAt,
+              verificationExpiresAt: document.verificationExpiresAt,
+            });
+          } catch (message) {
+            return error(message);
+          }
+        }
+      )
     );
   }
 }

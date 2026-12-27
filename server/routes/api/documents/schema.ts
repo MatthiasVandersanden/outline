@@ -10,6 +10,7 @@ import {
   StatusFilter,
   TextEditMode,
   SortFilter,
+  maxGraphDepth,
 } from "@shared/types";
 import { coverMaxLength, isSignedCover, parseCover } from "@shared/utils/cover";
 import {
@@ -455,7 +456,7 @@ export const DocumentsUpdateSchema = BaseSchema.extend({
       .nullish(),
 
     /** The vertical position of the cover image, as a percentage */
-    coverPosition: z.number().int().min(0).max(100).optional(),
+    coverPosition: z.number().int().min(0).max(100).nullish(),
 
     /** Whether the content of the doc is locked against edits */
     locked: z.boolean().optional(),
@@ -570,6 +571,25 @@ export type DocumentsUpdateReq = z.infer<typeof DocumentsUpdateSchema>;
 export const DocumentsTagsSchema = BaseSchema;
 
 export type DocumentsTagsReq = z.infer<typeof DocumentsTagsSchema>;
+
+export const DocumentsGraphSchema = BaseSchema.extend({
+  body: z
+    .object({
+      /** Limits the graph to the documents of this collection */
+      collectionId: z.uuid().optional(),
+
+      /** Limits the graph to the documents around this doc, by id or slug */
+      documentId: zodIdType().optional(),
+
+      /** How many steps from the doc the graph reaches */
+      depth: z.number().int().min(1).max(maxGraphDepth).default(1),
+    })
+    .refine((body) => !(body.collectionId && body.documentId), {
+      message: "Only one of collectionId and documentId can be given",
+    }),
+});
+
+export type DocumentsGraphReq = z.infer<typeof DocumentsGraphSchema>;
 
 export const DocumentsReactionSchema = BaseSchema.extend({
   body: BaseIdSchema.extend({

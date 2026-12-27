@@ -5,7 +5,7 @@ import styled, { css } from "styled-components";
 import { breakpoint } from "@shared/styles/breakpoint";
 import { depths, s, borderRadius } from "@shared/styles";
 import Scrollable from "~/components/Scrollable";
-import { fadeAndScaleIn } from "~/styles/animations";
+import { fadeAndScaleIn, fadeAndScaleOut } from "~/styles/animations";
 
 type BaseMenuItemProps = {
   disabled?: boolean;
@@ -246,6 +246,10 @@ export const MenuContent = styled(Scrollable).attrs<MenuContentProps>(
     css`
       &[data-state="open"] {
         animation: ${fadeAndScaleIn} 150ms ease-out;
+      }
+
+      &[data-state="closed"] {
+        animation: ${fadeAndScaleOut} 100ms ease-in;
       }
     `}
 

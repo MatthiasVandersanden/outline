@@ -79,6 +79,15 @@ const PropertyDefinitionSchema = z.object({
       aggregate: z.enum(RollupAggregate),
     })
     .optional(),
+  relation: z
+    .object({
+      collectionId: z.uuid().optional(),
+      pairedWith: z
+        .object({ collectionId: z.uuid(), propertyId: PropertyIdSchema })
+        .optional(),
+      twoWay: z.boolean().optional(),
+    })
+    .optional(),
   formula: z.string().max(PropertyValidation.maxFormulaLength).optional(),
   prefix: z
     .string()

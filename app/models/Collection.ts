@@ -17,6 +17,7 @@ import {
   type PropertyOption,
   PropertyType,
   type ProsemirrorData,
+  type RelationConfig,
 } from "@shared/types";
 import { v4 as uuidv4 } from "uuid";
 import { colorPalette } from "@shared/constants";
@@ -319,11 +320,13 @@ export default class Collection extends ParanoidModel {
    *
    * @param name the name of the property.
    * @param type the type of the property.
+   * @param relation the configuration of a relation property.
    * @returns the new property definition.
    */
   addProperty = async (
     name: string,
-    type: PropertyType
+    type: PropertyType,
+    relation?: RelationConfig
   ): Promise<PropertyDefinition> => {
     const definition: PropertyDefinition = {
       id: propertyId(),
@@ -332,10 +335,12 @@ export default class Collection extends ParanoidModel {
       ...(type === PropertyType.Select || type === PropertyType.MultiSelect
         ? { options: [] }
         : {}),
+      ...(type === PropertyType.Relation && relation ? { relation } : {}),
     };
     await this.save({
       propertyDefinitions: [...this.propertyDefinitions, definition],
     });
+    this.refreshRelated(relation);
 
     // The server numbers the existing documents in the background.
     if (type === PropertyType.UniqueId) {
@@ -355,15 +360,22 @@ export default class Collection extends ParanoidModel {
    * @param patch the fields to change.
    * @returns a promise that resolves when the change is saved.
    */
-  updateProperty = (
+  updateProperty = async (
     id: string,
     patch: Partial<Omit<PropertyDefinition, "id" | "type">>
-  ) =>
-    this.save({
+  ) => {
+    const before = this.propertyDefinitions.find((item) => item.id === id);
+    await this.save({
       propertyDefinitions: this.propertyDefinitions.map((definition) =>
         definition.id === id ? { ...definition, ...patch } : definition
       ),
     });
+
+    if (patch.relation) {
+      this.refreshRelated(before?.relation);
+      this.refreshRelated(patch.relation);
+    }
+  };
 
   /**
    * Remove a property. Documents keep their stored value, it is not shown.
@@ -371,12 +383,15 @@ export default class Collection extends ParanoidModel {
    * @param id the id of the property.
    * @returns a promise that resolves when the change is saved.
    */
-  removeProperty = (id: string) =>
-    this.save({
+  removeProperty = async (id: string) => {
+    const before = this.propertyDefinitions.find((item) => item.id === id);
+    await this.save({
       propertyDefinitions: this.propertyDefinitions.filter(
         (definition) => definition.id !== id
       ),
     });
+    this.refreshRelated(before?.relation);
+  };
 
   /**
    * Add an option to a select or multi-select property.
@@ -604,6 +619,20 @@ export default class Collection extends ParanoidModel {
   }
 
   private documentsFetch = new CoalescedFetch();
+
+  /**
+   * Load a related collection again after a relation changed, as the server
+   * adds or changes the paired property there.
+   *
+   * @param relation the configuration of the relation.
+   */
+  private refreshRelated(relation: RelationConfig | undefined) {
+    const id = relation?.pairedWith?.collectionId ?? relation?.collectionId;
+    if (!id || id === this.id || (!relation?.twoWay && !relation?.pairedWith)) {
+      return;
+    }
+    void this.store.fetch(id, { force: true }).catch(() => undefined);
+  }
 }
 
 /** How long the server gets to number existing documents, in milliseconds. */

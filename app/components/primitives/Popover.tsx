@@ -3,7 +3,7 @@ import * as React from "react";
 import { mergeRefs } from "react-merge-refs";
 import styled from "styled-components";
 import { depths, s, borderRadius } from "@shared/styles";
-import { fadeAndScaleIn } from "~/styles/animations";
+import { fadeAndScaleIn, fadeAndScaleOut } from "~/styles/animations";
 import { usePortalContext } from "../Portal";
 
 const Popover = PopoverPrimitive.Root;
@@ -152,6 +152,14 @@ const StyledContent = styled(PopoverPrimitive.Content)<StyledContentProps>`
 
   &[data-state="open"] {
     animation: ${fadeAndScaleIn} 150ms cubic-bezier(0.08, 0.82, 0.17, 1);
+  }
+
+  &[data-state="closed"] {
+    animation: ${fadeAndScaleOut} 100ms ease-in;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none !important;
   }
 `;
 

@@ -3,6 +3,7 @@ import { DeprecationValidation } from "@shared/validations";
 import {
   CollectionPermission,
   DocumentPermission,
+  PropertyType,
   Scope,
   TeamPreference,
 } from "@shared/types";
@@ -1906,5 +1907,223 @@ describe("document owners", () => {
     expect(
       data.map((d: { document: { id: string } }) => d.document.id)
     ).toEqual([owned.id]);
+  });
+});
+
+describe("document properties, tags and verification", () => {
+  const propertyDefinitions = [
+    {
+      id: "status",
+      name: "Status",
+      type: PropertyType.Select,
+      options: [{ id: "done", name: "Done", color: "#00D084" }],
+    },
+    { id: "words", name: "Words", type: PropertyType.Number },
+    { id: "ref", name: "Reference", type: PropertyType.UniqueId },
+  ];
+
+  it("creates a document with tags and properties", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      userId: user.id,
+      propertyDefinitions,
+    });
+
+    const res = await callMcpTool(server, accessToken, "create_document", {
+      title: "Row",
+      text: "Body",
+      collectionId: collection.id,
+      tags: ["Policy"],
+      properties: { status: "done", words: 120 },
+    });
+
+    expect(res?.result?.isError).toBeFalsy();
+    const { id } = JSON.parse(res?.result?.content?.[0]?.text ?? "{}");
+    const document = await Document.findByPk(id, { rejectOnEmpty: true });
+    expect(document.tags).toEqual(["Policy"]);
+    expect(document.properties).toMatchObject({ status: "done", words: 120 });
+  });
+
+  it("does not create a document when a property value is not valid", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      userId: user.id,
+      propertyDefinitions,
+    });
+
+    const res = await callMcpTool(server, accessToken, "create_document", {
+      title: "Not created",
+      collectionId: collection.id,
+      properties: { status: "missing-option" },
+    });
+
+    expect(res?.result?.isError).toBe(true);
+    expect(
+      await Document.count({ where: { collectionId: collection.id } })
+    ).toEqual(0);
+  });
+
+  it("updates tags and properties, and clears a property with null", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      userId: user.id,
+      propertyDefinitions,
+    });
+    const document = await buildDocument({
+      teamId: user.teamId,
+      userId: user.id,
+      collectionId: collection.id,
+      properties: { words: 10 },
+    });
+
+    const res = await callMcpTool(server, accessToken, "update_document", {
+      id: document.id,
+      tags: ["guide", "how-to"],
+      properties: { status: "done", words: null },
+    });
+
+    expect(res?.result?.isError).toBeFalsy();
+    await document.reload();
+    expect(document.tags).toEqual(["guide", "how-to"]);
+    expect(document.properties).toMatchObject({ status: "done" });
+    expect(document.properties).not.toHaveProperty("words");
+  });
+
+  it("refuses to set a unique ID or an unknown property", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      userId: user.id,
+      propertyDefinitions,
+    });
+    const document = await buildDocument({
+      teamId: user.teamId,
+      userId: user.id,
+      collectionId: collection.id,
+    });
+
+    for (const properties of [{ ref: 7 }, { nope: "x" }]) {
+      const res = await callMcpTool(server, accessToken, "update_document", {
+        id: document.id,
+        properties,
+      });
+      expect(res?.result?.isError).toBe(true);
+    }
+    await document.reload();
+    expect(document.properties?.ref).not.toEqual(7);
+    expect(document.properties).not.toHaveProperty("nope");
+  });
+
+  it("locks a document and then refuses changes to its properties", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      userId: user.id,
+      propertyDefinitions,
+    });
+    const document = await buildDocument({
+      teamId: user.teamId,
+      userId: user.id,
+      collectionId: collection.id,
+    });
+
+    const locked = await callMcpTool(server, accessToken, "update_document", {
+      id: document.id,
+      locked: true,
+    });
+    expect(locked?.result?.isError).toBeFalsy();
+    await document.reload();
+    expect(document.lockedAt).not.toBeNull();
+
+    const res = await callMcpTool(server, accessToken, "update_document", {
+      id: document.id,
+      locked: false,
+      properties: { words: 5 },
+    });
+    expect(res?.result?.isError).toBe(true);
+    await document.reload();
+    expect(document.lockedAt).not.toBeNull();
+    expect(document.properties).not.toHaveProperty("words");
+  });
+
+  it("lists the tags in use", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      userId: user.id,
+    });
+    await buildDocument({
+      teamId: user.teamId,
+      userId: user.id,
+      collectionId: collection.id,
+      tags: ["policy"],
+    });
+
+    const res = await callMcpTool(server, accessToken, "list_tags");
+    const tags = parseMcpListContent<{ name: string; count: number }>(
+      res?.result?.content
+    );
+    expect(tags).toContainEqual({ name: "policy", count: 1 });
+  });
+
+  it("verifies a document with an expiry and removes the verification", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      userId: user.id,
+    });
+    const document = await buildDocument({
+      teamId: user.teamId,
+      userId: user.id,
+      collectionId: collection.id,
+    });
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    const res = await callMcpTool(server, accessToken, "verify_document", {
+      id: document.id,
+      expiresAt: expiresAt.toISOString(),
+    });
+    expect(res?.result?.isError).toBeFalsy();
+    await document.reload();
+    expect(document.verifiedById).toEqual(user.id);
+    expect(document.verificationExpiresAt?.getTime()).toEqual(
+      expiresAt.getTime()
+    );
+
+    const past = await callMcpTool(server, accessToken, "verify_document", {
+      id: document.id,
+      expiresAt: "2020-01-01",
+    });
+    expect(past?.result?.isError).toBe(true);
+
+    const removed = await callMcpTool(server, accessToken, "verify_document", {
+      id: document.id,
+      verified: false,
+    });
+    expect(removed?.result?.isError).toBeFalsy();
+    await document.reload();
+    expect(document.verifiedAt).toBeNull();
+  });
+
+  it("does not let a viewer verify a document", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      permission: CollectionPermission.Read,
+    });
+    const document = await buildDocument({
+      teamId: user.teamId,
+      collectionId: collection.id,
+    });
+
+    const res = await callMcpTool(server, accessToken, "verify_document", {
+      id: document.id,
+    });
+    expect(res?.result?.isError).toBe(true);
+    await document.reload();
+    expect(document.verifiedAt).toBeNull();
   });
 });

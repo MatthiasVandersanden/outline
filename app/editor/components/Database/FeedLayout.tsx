@@ -13,6 +13,7 @@ import {
   ListValue,
   NewRowButton,
   RowSummary,
+  rowEnter,
 } from "./Layouts";
 import type { LayoutProps, Row } from "./types";
 
@@ -89,6 +90,7 @@ const Feed = styled.div`
 `;
 
 const Entry = styled.article`
+  ${rowEnter}
   display: flex;
   flex-direction: column;
   gap: 2px;

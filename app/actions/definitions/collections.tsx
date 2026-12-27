@@ -30,6 +30,7 @@ import CollectionDuplicateDialog from "~/components/CollectionDuplicateDialog";
 import ConfirmationDialog from "~/components/ConfirmationDialog";
 import { DialogTitle } from "~/components/DialogTitle";
 import DynamicCollectionIcon from "~/components/Icons/CollectionIcon";
+import { NetworkIcon } from "~/components/Icons/NetworkIcon";
 import { ImportDocumentDialog } from "~/components/ImportDocumentDialog";
 import { getHeaderExpandedKey } from "~/components/Sidebar/components/Header";
 import {
@@ -43,6 +44,7 @@ import { setPersistedState } from "~/hooks/usePersistedState";
 import {
   newDocumentPath,
   newTemplatePath,
+  graphPath,
   searchPath,
 } from "~/utils/routeHelpers";
 import { ExportDialog } from "~/components/Export/ExportDialog";
@@ -403,6 +405,34 @@ export const searchInCollection = createInternalLinkAction({
     const collection = getActiveModel(Collection);
 
     const [pathname, search] = searchPath({
+      collectionId: collection?.id,
+    }).split("?");
+
+    return {
+      pathname,
+      search,
+      state: { sidebarContext },
+    };
+  },
+});
+
+export const openCollectionGraph = createInternalLinkAction({
+  name: ({ t }) => t("Graph of links"),
+  analyticsName: "Open collection graph",
+  section: ActiveCollectionSection,
+  icon: <NetworkIcon />,
+  visible: ({ getActiveModel, stores }) => {
+    const collection = getActiveModel(Collection);
+    if (!collection?.isActive) {
+      return false;
+    }
+
+    return stores.policies.abilities(collection.id).readDocument;
+  },
+  to: ({ getActiveModel, sidebarContext }) => {
+    const collection = getActiveModel(Collection);
+
+    const [pathname, search] = graphPath({
       collectionId: collection?.id,
     }).split("?");
 

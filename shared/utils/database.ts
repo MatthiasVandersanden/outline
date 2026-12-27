@@ -4,6 +4,7 @@ import {
   ChartType,
   DatabaseViewType,
   FilterOperator,
+  TimelineScale,
 } from "../types";
 import { PropertyValidation } from "../validations";
 
@@ -113,6 +114,8 @@ function sanitizeViewOptions(
     "dateProperty",
     "endDateProperty",
     "locationProperty",
+    "colorBy",
+    "dependencyProperty",
   ] as const;
 
   for (const key of propertyKeys) {
@@ -125,6 +128,12 @@ function sanitizeViewOptions(
   const chart = sanitizeChart(value.chart);
   if (chart) {
     options.chart = chart;
+  }
+  const scale = Object.values(TimelineScale).find(
+    (item) => item === value.scale
+  );
+  if (scale) {
+    options.scale = scale;
   }
   if (value.showSubItems === true) {
     options.showSubItems = true;

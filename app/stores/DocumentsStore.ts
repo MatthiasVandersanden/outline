@@ -11,7 +11,7 @@ import {
 import { computedFn, now } from "mobx-utils";
 import type { Accept } from "react-dropzone";
 import { PersonalCollectionId } from "@shared/constants";
-import type { DirectionFilter, SortFilter } from "@shared/types";
+import type { DirectionFilter, DocumentGraph, SortFilter } from "@shared/types";
 import {
   AttachmentPreset,
   SubscriptionType,
@@ -25,6 +25,7 @@ import type RootStore from "~/stores/RootStore";
 import type { PaginatedResponse } from "~/stores/base/Store";
 import Store, { PAGINATION_SYMBOL } from "~/stores/base/Store";
 import Document from "~/models/Document";
+import { KeyedCoalescedFetch } from "~/models/base/CoalescedFetch";
 import env from "~/env";
 import type {
   FetchOptions,
@@ -51,6 +52,16 @@ type ImportOptions = {
 
 // Filters are also called outside of reactions, where they run uncached.
 const computedFnOptions = { requiresReaction: false };
+
+/** What limits a graph of documents: a collection, or a document and a depth. */
+export interface GraphParams {
+  /** The id of the collection whose documents the graph shows. */
+  collectionId?: string;
+  /** The id of the document that the graph is drawn around. */
+  documentId?: string;
+  /** How many steps from the document the graph reaches. */
+  depth?: number;
+}
 
 export default class DocumentsStore extends Store<Document> {
   @observable
@@ -264,6 +275,20 @@ export default class DocumentsStore extends Store<Document> {
     invariant(res?.data, "Tags should be available");
     return res.data;
   };
+
+  /**
+   * Fetches the documents that the user can read and the connections between
+   * them. Concurrent calls for the same graph share one request.
+   *
+   * @param params the collection, or the document and the depth, to limit the graph to.
+   * @returns the nodes and the edges of the graph.
+   */
+  fetchGraph = (params: GraphParams = {}): Promise<DocumentGraph> =>
+    this.graphRequests.run(JSON.stringify(params), async () => {
+      const res = await client.post("/documents.graph", { ...params });
+      invariant(res?.data, "Graph should be available");
+      return res.data;
+    });
 
   recentlyUpdatedInCollection = computedFn(
     (collectionId: string): Document[] =>
@@ -904,4 +929,6 @@ export default class DocumentsStore extends Store<Document> {
       await this.rootStore.collections.fetch(collectionId);
     }
   };
+
+  private graphRequests = new KeyedCoalescedFetch<DocumentGraph>();
 }

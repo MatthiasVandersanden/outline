@@ -57,6 +57,33 @@ export interface RollupConfig {
   aggregate: RollupAggregate;
 }
 
+/** The property on the other side of a two-way relation. */
+export interface RelationPairing {
+  /** The id of the collection that defines the paired property. */
+  collectionId: string;
+  /** The id of the paired property. */
+  propertyId: string;
+}
+
+/** The configuration of a relation property. */
+export interface RelationConfig {
+  /**
+   * The id of the collection whose documents can be related. Without it the
+   * relation accepts any document.
+   */
+  collectionId?: string;
+  /**
+   * The property of the related collection that mirrors this relation. The
+   * server sets it, a value sent by a client is ignored.
+   */
+  pairedWith?: RelationPairing;
+  /**
+   * Sent with a change of the property to show the relation on the related
+   * documents too, or to stop doing so. It is not stored.
+   */
+  twoWay?: boolean;
+}
+
 /** A property that the documents of a collection can have. */
 export interface PropertyDefinition {
   /** The id that documents store the value under. */
@@ -69,6 +96,8 @@ export interface PropertyDefinition {
   options?: PropertyOption[];
   /** The configuration of a rollup property. */
   rollup?: RollupConfig;
+  /** The configuration of a relation property. */
+  relation?: RelationConfig;
   /** The expression of a formula property. */
   formula?: string;
   /** The text shown before the number of a unique ID property. */
@@ -98,6 +127,13 @@ export enum DatabaseViewType {
   Chart = "chart",
   Feed = "feed",
   Map = "map",
+}
+
+/** How much time a timeline view shows at once. */
+export enum TimelineScale {
+  Week = "week",
+  Month = "month",
+  Quarter = "quarter",
 }
 
 /** The shapes that a chart view can draw. */
@@ -186,6 +222,18 @@ export interface DatabaseView {
   dateProperty?: string;
   /** The id of the date property that ends the bars on a timeline. */
   endDateProperty?: string;
+  /**
+   * The id of the select property that colors the bars on a timeline. Without
+   * one, the property that the view is grouped by gives the colors.
+   */
+  colorBy?: string;
+  /**
+   * The id of the relation property that holds the rows that a row waits
+   * for. A timeline draws an arrow for each of them.
+   */
+  dependencyProperty?: string;
+  /** How much time a timeline shows at once. */
+  scale?: TimelineScale;
   /** The id of the location property that places rows on a map. */
   locationProperty?: string;
   /** The configuration of a chart view. */

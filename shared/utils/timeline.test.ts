@@ -1,6 +1,11 @@
 import {
+  createsDependencyCycle,
   dayNumber,
   dayOfNumber,
+  dependencyPoints,
+  isDependencyConflict,
+  roundedPath,
+  timelineDependencies,
   timelineMonths,
   timelineRange,
   timelineSpan,
@@ -93,5 +98,119 @@ describe("weekdayOf", () => {
   it("gives the day of the week", () => {
     expect(weekdayOf(dayNumber("2026-12-07") ?? 0)).toBe(1);
     expect(weekdayOf(dayNumber("2026-12-06") ?? 0)).toBe(0);
+  });
+});
+
+describe("timelineDependencies", () => {
+  const rows = [
+    { id: "a", properties: {} },
+    { id: "b", properties: { dep: ["a", "a", "b", "gone"] } },
+    { id: "c", properties: { dep: "a" } },
+  ];
+
+  it("lists each dependency between shown rows once", () => {
+    expect(timelineDependencies(rows, "dep")).toEqual([{ from: "a", to: "b" }]);
+  });
+
+  it("ignores another property", () => {
+    expect(timelineDependencies(rows, "other")).toEqual([]);
+  });
+});
+
+describe("createsDependencyCycle", () => {
+  const dependencies = [
+    { from: "a", to: "b" },
+    { from: "b", to: "c" },
+  ];
+
+  it("refuses a row that waits for itself", () => {
+    expect(createsDependencyCycle(dependencies, "a", "a")).toBe(true);
+  });
+
+  it("refuses a direct and an indirect circle", () => {
+    expect(createsDependencyCycle(dependencies, "b", "a")).toBe(true);
+    expect(createsDependencyCycle(dependencies, "c", "a")).toBe(true);
+  });
+
+  it("allows a dependency that closes no circle", () => {
+    expect(createsDependencyCycle(dependencies, "a", "c")).toBe(false);
+    expect(createsDependencyCycle(dependencies, "c", "d")).toBe(false);
+  });
+});
+
+describe("isDependencyConflict", () => {
+  it("is a conflict when the waiting row starts too early", () => {
+    expect(
+      isDependencyConflict({ start: 1, end: 5 }, { start: 5, end: 8 })
+    ).toBe(true);
+    expect(
+      isDependencyConflict({ start: 1, end: 5 }, { start: 6, end: 8 })
+    ).toBe(false);
+  });
+});
+
+describe("dependencyPoints", () => {
+  const options = { stub: 10, radius: 4, rowHeight: 40 };
+
+  it("bends twice when there is room between the bars", () => {
+    expect(
+      dependencyPoints({ x: 0, y: 20 }, { x: 100, y: 60 }, options)
+    ).toEqual([
+      { x: 0, y: 20 },
+      { x: 10, y: 20 },
+      { x: 10, y: 60 },
+      { x: 100, y: 60 },
+    ]);
+  });
+
+  it("goes back between the rows when the next bar starts earlier", () => {
+    expect(
+      dependencyPoints({ x: 100, y: 60 }, { x: 50, y: 20 }, options)
+    ).toEqual([
+      { x: 100, y: 60 },
+      { x: 110, y: 60 },
+      { x: 110, y: 40 },
+      { x: 40, y: 40 },
+      { x: 40, y: 20 },
+      { x: 50, y: 20 },
+    ]);
+  });
+
+  it("is a straight line within one row", () => {
+    expect(
+      dependencyPoints({ x: 0, y: 20 }, { x: 50, y: 20 }, options)
+    ).toHaveLength(2);
+  });
+});
+
+describe("roundedPath", () => {
+  it("rounds the corners", () => {
+    expect(
+      roundedPath(
+        [
+          { x: 0, y: 0 },
+          { x: 10, y: 0 },
+          { x: 10, y: 20 },
+        ],
+        4
+      )
+    ).toBe("M 0 0 L 6 0 Q 10 0 10 4 L 10 20");
+  });
+
+  it("makes a corner smaller where a line is short", () => {
+    expect(
+      roundedPath(
+        [
+          { x: 0, y: 0 },
+          { x: 4, y: 0 },
+          { x: 4, y: 20 },
+        ],
+        4
+      )
+    ).toBe("M 0 0 L 2 0 Q 4 0 4 2 L 4 20");
+  });
+
+  it("is empty without points", () => {
+    expect(roundedPath([], 4)).toBe("");
   });
 });

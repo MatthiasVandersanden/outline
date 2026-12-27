@@ -3296,6 +3296,33 @@ li > .${EditorStyleHelper.toggleBlock} {
     }
   }
 
+  > .${EditorStyleHelper.toggleBlockButton} svg {
+    transition: transform 150ms ease-out;
+  }
+
+  &.${EditorStyleHelper.toggleBlockUnfolding} {
+    > .${EditorStyleHelper.toggleBlockContent} > :is(:not(.${EditorStyleHelper.toggleBlockHead})) {
+      animation: toggleBlockUnfold 200ms ease-out;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      > .${EditorStyleHelper.toggleBlockContent} > * {
+        animation: none;
+      }
+    }
+  }
+
+  @keyframes toggleBlockUnfold {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
   > .${EditorStyleHelper.toggleBlockButton} {
     flex-shrink: 0;
     display: flex;

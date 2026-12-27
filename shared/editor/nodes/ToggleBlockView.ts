@@ -22,6 +22,7 @@ export class ToggleBlockView implements NodeView {
   private view: EditorView;
   private getPos: () => number | undefined;
   private boundBroadcastFoldState: (event: StorageEvent) => void;
+  private unfoldTimeout: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     node: ProsemirrorNode,
@@ -160,7 +161,27 @@ export class ToggleBlockView implements NodeView {
 
   private syncFoldState(decorations: readonly Decoration[]) {
     const isFolded = decorations.some((d) => d.spec.fold === true);
+    const wasFolded = this.dom.classList.contains(
+      EditorStyleHelper.toggleBlockFolded
+    );
     this.dom.classList.toggle(EditorStyleHelper.toggleBlockFolded, isFolded);
+
+    if (wasFolded === isFolded) {
+      return;
+    }
+
+    // The content slides in when the block is unfolded, not when it is typed in.
+    clearTimeout(this.unfoldTimeout);
+    this.dom.classList.toggle(
+      EditorStyleHelper.toggleBlockUnfolding,
+      !isFolded
+    );
+    if (!isFolded) {
+      this.unfoldTimeout = setTimeout(
+        () => this.dom.classList.remove(EditorStyleHelper.toggleBlockUnfolding),
+        250
+      );
+    }
   }
 
   update(node: ProsemirrorNode, decorations: readonly Decoration[]) {
@@ -176,5 +197,6 @@ export class ToggleBlockView implements NodeView {
     this.button.removeEventListener("mousedown", this.handleToggleButtonClick);
     this.contentDOM.removeEventListener("click", this.handleToggleHeadClick);
     window.removeEventListener("storage", this.boundBroadcastFoldState);
+    clearTimeout(this.unfoldTimeout);
   }
 }

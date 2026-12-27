@@ -41,6 +41,11 @@ export interface LayoutProps {
   canCreate: boolean;
   /** Adds a row. Resolves when the row is saved or the attempt has failed. */
   onCreate: (row?: NewRow) => Promise<void>;
+  /**
+   * Saves a change of the view, such as the scale of a timeline. Undefined
+   * for a reader that cannot edit the document of the view.
+   */
+  onViewChange?: (patch: Partial<DatabaseView>) => void;
   /** The rows for the documents nested in a document, for sub-items. */
   childRows: (documentId: string) => Row[];
 }

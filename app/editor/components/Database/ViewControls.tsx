@@ -7,6 +7,7 @@ import {
   GraphIcon,
   ImageIcon,
   InputIcon,
+  LightningIcon,
   PlusIcon,
   SortDescendingIcon,
   TableColumnsDistributeIcon,
@@ -459,6 +460,8 @@ interface SettingsProps {
   onScopeChange: (scope: DatabaseScope, sourceId?: string) => void;
   /** Called to delete the view. */
   onDelete: () => void;
+  /** Called to open the automations, for users that can manage them. */
+  onAutomations?: () => void;
 }
 
 interface PropertySelectProps {
@@ -528,6 +531,7 @@ export function ViewSettings({
   onChange,
   onScopeChange,
   onDelete,
+  onAutomations,
 }: SettingsProps) {
   const { t } = useTranslation();
   const typeNames = useViewTypeNames();
@@ -546,10 +550,12 @@ export function ViewSettings({
   const hasGroups = ![
     DatabaseViewType.Form,
     DatabaseViewType.Calendar,
-    DatabaseViewType.Timeline,
     DatabaseViewType.Map,
   ].includes(type);
-  const hasSubGroups = hasGroups && type !== DatabaseViewType.Chart;
+  const hasSubGroups =
+    hasGroups &&
+    type !== DatabaseViewType.Chart &&
+    type !== DatabaseViewType.Timeline;
   const hasSubItems =
     (type === DatabaseViewType.Table || type === DatabaseViewType.List) &&
     scope !== DatabaseScope.Collection;
@@ -718,12 +724,22 @@ export function ViewSettings({
           <PropertySelect
             id={`view-color-${view.id}`}
             label={t("Color by")}
-            value={view.groupBy}
+            value={view.colorBy}
             options={definitions.filter(
               (item) => item.type === PropertyType.Select
             )}
-            none={t("One color")}
-            onChange={(groupBy) => onChange({ groupBy })}
+            none={t("Same as the groups")}
+            onChange={(colorBy) => onChange({ colorBy })}
+          />
+          <PropertySelect
+            id={`view-dependency-${view.id}`}
+            label={t("Dependencies")}
+            value={view.dependencyProperty}
+            options={definitions.filter(
+              (item) => item.type === PropertyType.Relation
+            )}
+            none={t("None")}
+            onChange={(dependencyProperty) => onChange({ dependencyProperty })}
           />
         </>
       )}
@@ -798,6 +814,11 @@ export function ViewSettings({
             onScopeChange(DatabaseScope.Document, sourceId);
           }}
         />
+      )}
+      {onAutomations && (
+        <Button neutral icon={<LightningIcon />} onClick={onAutomations}>
+          {t("Automations")}
+        </Button>
       )}
       {canDelete && (
         <Button neutral onClick={onDelete}>

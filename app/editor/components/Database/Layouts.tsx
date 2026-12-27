@@ -4,7 +4,7 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import styled from "styled-components";
+import styled, { css } from "styled-components";
 import { s } from "@shared/styles";
 import type { PropertyDefinition, PropertyValues } from "@shared/types";
 import { PropertyType } from "@shared/types";
@@ -27,6 +27,7 @@ import {
 } from "~/components/primitives/Popover";
 import useStores from "~/hooks/useStores";
 import Tooltip from "~/components/Tooltip";
+import { fadeIn } from "~/styles/animations";
 import { Groups } from "./Groups";
 import type { LayoutProps, Row } from "./types";
 
@@ -638,6 +639,15 @@ export function EmptyState() {
   return <Empty>{t("No documents to show.")}</Empty>;
 }
 
+/** Fades in a row, a card or an entry that is added to a view. */
+export const rowEnter = css`
+  animation: ${fadeIn} 200ms ease;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+`;
+
 /** A note inside a database view, for example that it has no rows. */
 export const Empty = styled.div`
   padding: 16px 8px;
@@ -652,8 +662,12 @@ const SubItemToggle = styled(NudeButton)<{ $expanded: boolean }>`
   color: ${s("textTertiary")};
 
   svg {
-    transform: rotate(${(props) => (props.$expanded ? "90deg" : "0deg")});
-    transition: transform 100ms ease-out;
+    transform: rotate(${(props) => (props.$expanded ? "0deg" : "-90deg")});
+    transition: transform 150ms ease-out;
+  }
+
+  [dir="rtl"] & svg {
+    transform: rotate(${(props) => (props.$expanded ? "0deg" : "90deg")});
   }
 `;
 
@@ -728,6 +742,7 @@ const HeaderButton = styled(NudeButton)`
 `;
 
 const TableCell = styled.div`
+  ${rowEnter}
   display: flex;
   align-items: center;
   min-width: 0;
@@ -843,6 +858,7 @@ export const NewRowButton = styled(NudeButton)`
 `;
 
 const ListRow = styled.div`
+  ${rowEnter}
   display: flex;
   align-items: center;
   gap: 12px;
@@ -903,6 +919,7 @@ const Gallery = styled.div`
 `;
 
 const Card = styled.div`
+  ${rowEnter}
   display: flex;
   flex-direction: column;
   min-width: 0;

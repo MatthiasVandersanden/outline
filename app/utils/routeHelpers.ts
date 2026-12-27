@@ -271,6 +271,26 @@ export function newSiblingDocumentPath(params: {
 }
 
 /**
+ * Returns the path to the graph of documents and the links between them.
+ *
+ * @param params the collection, or the document and the depth, to limit the graph to.
+ * @returns the path to the graph screen.
+ */
+export function graphPath({
+  collectionId,
+  documentId,
+  depth,
+}: {
+  collectionId?: string;
+  documentId?: string;
+  depth?: number;
+} = {}): string {
+  const search = queryString.stringify({ collectionId, documentId, depth });
+
+  return `/graph${search ? `?${search}` : ""}`;
+}
+
+/**
  * Returns the path to the search screen, optionally with a query and filters.
  *
  * @param params the search query and optional filters.

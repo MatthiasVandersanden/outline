@@ -11,6 +11,7 @@ import { normalizeTags } from "@shared/utils/tags";
 import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
 import { TextHelper } from "@server/models/helpers/TextHelper";
 import type { Context } from "@server/types";
+import documentRelationsSyncer from "./documentRelationsSyncer";
 
 type Props = {
   /** The existing document */
@@ -32,7 +33,7 @@ type Props = {
   /** The cover displayed above the title, null to remove it */
   coverImage?: string | null;
   /** The vertical position of the cover image, as a percentage */
-  coverPosition?: number;
+  coverPosition?: number | null;
   /** Whether the content of the document is locked against edits */
   locked?: boolean;
   /** The tags of the document, replacing the current ones */
@@ -145,6 +146,12 @@ export default async function documentUpdater(
         next[id] = result.value;
       }
     }
+    await documentRelationsSyncer(ctx, {
+      document,
+      definitions: [...definitions.values()],
+      previous: document.properties,
+      next,
+    });
     document.properties = Object.keys(next).length ? next : null;
   }
 

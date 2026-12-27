@@ -19,6 +19,7 @@ import * as Scenes from "./scenes";
 import {
   archivePath,
   draftsPath,
+  graphPath,
   homePath,
   searchPath,
   settingsPath,
@@ -82,6 +83,11 @@ function AuthenticatedRoutes() {
           <SplitView>
             <Switch>
               <Route exact path="/tags/:tag" component={Scenes.Tag.Component} />
+              <Route
+                exact
+                path={graphPath()}
+                component={Scenes.Graph.Component}
+              />
               {can.createDocument && (
                 <Route
                   exact

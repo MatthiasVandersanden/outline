@@ -68,6 +68,7 @@ import { DialogTitle } from "~/components/DialogTitle";
 import { DocumentArchiveDialog } from "~/components/DocumentArchiveDialog";
 import DocumentCopy from "~/components/DocumentExplorer/DocumentCopy";
 import MarkdownIcon from "~/components/Icons/MarkdownIcon";
+import { NetworkIcon } from "~/components/Icons/NetworkIcon";
 import { ImportDocumentDialog } from "~/components/ImportDocumentDialog";
 import { getHeaderExpandedKey } from "~/components/Sidebar/components/Header";
 import DocumentTemplatizeDialog from "~/components/TemplatizeDialog";
@@ -94,6 +95,7 @@ import { setPersistedState } from "~/hooks/usePersistedState";
 import history from "~/utils/history";
 import {
   documentHistoryPath,
+  graphPath,
   homePath,
   newDocumentPath,
   newNestedDocumentPath,
@@ -1908,6 +1910,35 @@ export const openDocumentHistory = createInternalLinkAction({
   },
 });
 
+export const openDocumentGraph = createInternalLinkAction({
+  name: ({ t }) => t("Graph of links"),
+  analyticsName: "Open document graph",
+  section: ActiveDocumentSection,
+  icon: <NetworkIcon />,
+  visible: ({ activeDocumentId, stores }) => {
+    const document = activeDocumentId
+      ? stores.documents.get(activeDocumentId)
+      : undefined;
+
+    return (
+      !!document?.isActive &&
+      !document.isDraft &&
+      stores.policies.abilities(document.id).read
+    );
+  },
+  to: ({ activeDocumentId, sidebarContext }) => {
+    const [pathname, search] = graphPath({
+      documentId: activeDocumentId,
+    }).split("?");
+
+    return {
+      pathname,
+      search,
+      state: { sidebarContext },
+    };
+  },
+});
+
 export const openDocumentInsights = createAction({
   name: ({ t }) => t("Insights"),
   analyticsName: "Open document insights",
@@ -2130,6 +2161,7 @@ export const rootDocumentActions = [
   unsetHomeDocument,
   openDocumentComments,
   openDocumentHistory,
+  openDocumentGraph,
   openDocumentInsights,
   openDocumentInDesktop,
   openDocumentInSplit,

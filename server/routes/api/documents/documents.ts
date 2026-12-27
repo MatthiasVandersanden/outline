@@ -35,6 +35,7 @@ import documentMover from "@server/commands/documentMover";
 import documentPermanentDeleter from "@server/commands/documentPermanentDeleter";
 import documentRestorer from "@server/commands/documentRestorer";
 import documentReactor from "@server/commands/documentReactor";
+import { documentGraphLoader } from "@server/commands/documentGraphLoader";
 import documentVerifier from "@server/commands/documentVerifier";
 import { shareAccessFromContext } from "@server/utils/shareUnlock";
 import documentUpdater from "@server/commands/documentUpdater";
@@ -1551,6 +1552,18 @@ router.post(
 
     ctx.body = {
       data: await Document.tagCounts(user),
+    };
+  }
+);
+
+router.post(
+  "documents.graph",
+  auth(),
+  rateLimiter(RateLimiterStrategy.TwentyFivePerMinute),
+  validate(T.DocumentsGraphSchema),
+  async (ctx: Context<T.DocumentsGraphReq>) => {
+    ctx.body = {
+      data: await documentGraphLoader(ctx, ctx.input.body),
     };
   }
 );

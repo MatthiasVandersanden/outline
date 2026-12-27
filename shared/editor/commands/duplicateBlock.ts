@@ -132,3 +132,29 @@ export function duplicateBlock(): Command {
     return true;
   };
 }
+
+/**
+ * A command that deletes the current block: the selected node, or the text
+ * block of the cursor together with the list item or toggle that it heads.
+ *
+ * @returns the command.
+ */
+export function deleteBlock(): Command {
+  return (state, dispatch) => {
+    const block = selectedBlock(state);
+    if (!block) {
+      return false;
+    }
+    if (!dispatch) {
+      return true;
+    }
+
+    const tr = state.tr.delete(block.pos, block.pos + block.node.nodeSize);
+    dispatch(
+      tr
+        .setSelection(Selection.near(tr.doc.resolve(block.pos), -1))
+        .scrollIntoView()
+    );
+    return true;
+  };
+}

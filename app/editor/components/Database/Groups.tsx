@@ -12,6 +12,7 @@ import {
   groupRows,
   valueForGroup,
 } from "@shared/utils/grouping";
+import { SlideDown } from "~/components/SlideDown";
 import NudeButton from "~/components/NudeButton";
 import { Chip } from "~/components/Properties/PropertyValueEditor";
 import useStores from "~/hooks/useStores";
@@ -227,9 +228,8 @@ export const Groups = observer(function Groups_({
               collapsed={isCollapsed}
               onToggle={() => toggle(group.key)}
             />
-            {isCollapsed
-              ? null
-              : !subGroupBy || subGroupBy.id === groupBy.id
+            <SlideDown open={!isCollapsed}>
+              {!subGroupBy || subGroupBy.id === groupBy.id
                 ? children(group.rows, defaults)
                 : groupRows(group.rows, subGroupBy).map((sub) => {
                     const id = `${group.key}/${sub.key}`;
@@ -243,14 +243,16 @@ export const Groups = observer(function Groups_({
                           collapsed={collapsed.includes(id)}
                           onToggle={() => toggle(id)}
                         />
-                        {!collapsed.includes(id) &&
-                          children(sub.rows, {
+                        <SlideDown open={!collapsed.includes(id)}>
+                          {children(sub.rows, {
                             ...defaults,
                             ...groupDefaults(subGroupBy, sub.key),
                           })}
+                        </SlideDown>
                       </SubGroup>
                     );
                   })}
+            </SlideDown>
           </section>
         );
       })}
@@ -281,8 +283,12 @@ const Toggle = styled(NudeButton)<{ $collapsed: boolean }>`
   > svg {
     flex-shrink: 0;
     color: ${s("textTertiary")};
-    transform: rotate(${(props) => (props.$collapsed ? "0deg" : "90deg")});
-    transition: transform 100ms ease-out;
+    transform: rotate(${(props) => (props.$collapsed ? "-90deg" : "0deg")});
+    transition: transform 150ms ease-out;
+  }
+
+  [dir="rtl"] & > svg {
+    transform: rotate(${(props) => (props.$collapsed ? "90deg" : "0deg")});
   }
 
   &:hover {

@@ -1,5 +1,5 @@
 import { observer } from "mobx-react";
-import { LightningIcon, PlusIcon, SettingsIcon } from "outline-icons";
+import { PlusIcon, SettingsIcon } from "outline-icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -224,6 +224,21 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
     setActiveId(views[0].id);
   };
 
+  const handleAutomations = () => {
+    if (!collection) {
+      return;
+    }
+    dialogs.openModal({
+      title: t("Automations"),
+      content: (
+        <AutomationsDialog
+          collection={collection}
+          document={documentId ? documents.get(documentId) : undefined}
+        />
+      ),
+    });
+  };
+
   const Layout = layouts[activeView.type];
   const layout: LayoutProps | undefined = collection
     ? {
@@ -236,6 +251,7 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
         canCreate,
         onCreate: (row) =>
           createRow({ templateId: activeView.templateId, ...row }),
+        onViewChange: isEditable ? updateView : undefined,
         childRows,
       }
     : undefined;
@@ -264,107 +280,152 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
               {item.name}
             </Tab>
           ))}
-          <Popover open={isAddingView} onOpenChange={setAddingView}>
-            <Tooltip content={t("Add a view")}>
-              <PopoverTrigger>
-                <ToolButton aria-label={t("Add view")}>
-                  <PlusIcon size={18} />
-                </ToolButton>
-              </PopoverTrigger>
-            </Tooltip>
-            <PopoverContent
-              aria-label={t("Add view")}
-              width={180}
-              side="bottom"
-              align="start"
-              shrink
-            >
-              {Object.values(DatabaseViewType).map((type) => (
-                <MenuButton key={type} onClick={() => handleAddView(type)}>
-                  <ViewTypeIcon type={type} />
-                  {typeNames[type]}
-                </MenuButton>
-              ))}
-            </PopoverContent>
-          </Popover>
-        </Tabs>
-        <Tools>
-          {activeView.type !== DatabaseViewType.Form && (
-            <>
-              <Popover>
-                <Tooltip content={t("Show only the documents that match")}>
-                  <PopoverTrigger>
-                    <ToolButton $active={activeView.filters.length > 0}>
-                      {t("Filter")}
-                      {activeView.filters.length > 0 &&
-                        ` · ${activeView.filters.length}`}
-                    </ToolButton>
-                  </PopoverTrigger>
-                </Tooltip>
-                <PopoverContent
-                  aria-label={t("Filter")}
-                  width={440}
-                  side="bottom"
-                  align="end"
-                >
-                  <FiltersEditor
-                    filters={activeView.filters}
-                    definitions={definitions}
-                    choicesFor={choicesFor}
-                    onChange={(filters) => updateView({ filters })}
-                  />
-                </PopoverContent>
-              </Popover>
-              <Popover>
-                <Tooltip content={t("Change the order of the documents")}>
-                  <PopoverTrigger>
-                    <ToolButton $active={activeView.sorts.length > 0}>
-                      {t("Sort")}
-                      {activeView.sorts.length > 0 &&
-                        ` · ${activeView.sorts.length}`}
-                    </ToolButton>
-                  </PopoverTrigger>
-                </Tooltip>
-                <PopoverContent
-                  aria-label={t("Sort")}
-                  width={340}
-                  side="bottom"
-                  align="end"
-                >
-                  <SortsEditor
-                    sorts={activeView.sorts}
-                    definitions={definitions}
-                    onChange={(sorts) => updateView({ sorts })}
-                  />
-                </PopoverContent>
-              </Popover>
-            </>
-          )}
-          {collection && (
-            <Popover>
-              <Tooltip
-                content={t("Choose the properties that this view shows")}
-              >
+          <Quiet>
+            <Popover open={isAddingView} onOpenChange={setAddingView}>
+              <Tooltip content={t("Add a view")}>
                 <PopoverTrigger>
-                  <ToolButton>{t("Properties")}</ToolButton>
+                  <ToolButton aria-label={t("Add view")}>
+                    <PlusIcon size={18} />
+                  </ToolButton>
                 </PopoverTrigger>
               </Tooltip>
               <PopoverContent
-                aria-label={t("Properties")}
-                width={260}
+                aria-label={t("Add view")}
+                width={180}
+                side="bottom"
+                align="start"
+                shrink
+              >
+                {Object.values(DatabaseViewType).map((type) => (
+                  <MenuButton key={type} onClick={() => handleAddView(type)}>
+                    <ViewTypeIcon type={type} />
+                    {typeNames[type]}
+                  </MenuButton>
+                ))}
+              </PopoverContent>
+            </Popover>
+          </Quiet>
+        </Tabs>
+        <Tools>
+          <Quiet
+            $pinned={
+              activeView.filters.length > 0 || activeView.sorts.length > 0
+            }
+          >
+            {activeView.type !== DatabaseViewType.Form && (
+              <>
+                <Popover>
+                  <Tooltip content={t("Show only the documents that match")}>
+                    <PopoverTrigger>
+                      <ToolButton $active={activeView.filters.length > 0}>
+                        {t("Filter")}
+                        {activeView.filters.length > 0 &&
+                          ` · ${activeView.filters.length}`}
+                      </ToolButton>
+                    </PopoverTrigger>
+                  </Tooltip>
+                  <PopoverContent
+                    aria-label={t("Filter")}
+                    width={440}
+                    side="bottom"
+                    align="end"
+                  >
+                    <FiltersEditor
+                      filters={activeView.filters}
+                      definitions={definitions}
+                      choicesFor={choicesFor}
+                      onChange={(filters) => updateView({ filters })}
+                    />
+                  </PopoverContent>
+                </Popover>
+                <Popover>
+                  <Tooltip content={t("Change the order of the documents")}>
+                    <PopoverTrigger>
+                      <ToolButton $active={activeView.sorts.length > 0}>
+                        {t("Sort")}
+                        {activeView.sorts.length > 0 &&
+                          ` · ${activeView.sorts.length}`}
+                      </ToolButton>
+                    </PopoverTrigger>
+                  </Tooltip>
+                  <PopoverContent
+                    aria-label={t("Sort")}
+                    width={340}
+                    side="bottom"
+                    align="end"
+                  >
+                    <SortsEditor
+                      sorts={activeView.sorts}
+                      definitions={definitions}
+                      onChange={(sorts) => updateView({ sorts })}
+                    />
+                  </PopoverContent>
+                </Popover>
+              </>
+            )}
+            {collection && (
+              <Popover>
+                <Tooltip
+                  content={t("Choose the properties that this view shows")}
+                >
+                  <PopoverTrigger>
+                    <ToolButton>{t("Properties")}</ToolButton>
+                  </PopoverTrigger>
+                </Tooltip>
+                <PopoverContent
+                  aria-label={t("Properties")}
+                  width={260}
+                  side="bottom"
+                  align="end"
+                >
+                  <PropertiesEditor
+                    hidden={activeView.hidden}
+                    definitions={definitions}
+                    collection={collection}
+                    canManage={canManage}
+                    onChange={(hidden) => updateView({ hidden })}
+                  />
+                </PopoverContent>
+              </Popover>
+            )}
+            <Popover>
+              <Tooltip content={t("View settings")}>
+                <PopoverTrigger>
+                  <ToolButton aria-label={t("View settings")}>
+                    <SettingsIcon size={18} />
+                  </ToolButton>
+                </PopoverTrigger>
+              </Tooltip>
+              <PopoverContent
+                aria-label={t("View settings")}
+                width={280}
                 side="bottom"
                 align="end"
               >
-                <PropertiesEditor
-                  hidden={activeView.hidden}
+                <ViewSettings
+                  key={activeView.id}
+                  view={activeView}
                   definitions={definitions}
-                  collection={collection}
-                  canManage={canManage}
-                  onChange={(hidden) => updateView({ hidden })}
+                  scope={scope}
+                  sourceTitle={
+                    attrs.sourceId
+                      ? documents.get(attrs.sourceId)?.displayTitle
+                      : undefined
+                  }
+                  documentId={documentId}
+                  canDelete={attrs.views.length > 1}
+                  onChange={updateView}
+                  onScopeChange={(next, sourceId) =>
+                    update({ views: attrs.views, scope: next, sourceId })
+                  }
+                  onDelete={handleDeleteView}
+                  onAutomations={
+                    collection && canManage ? handleAutomations : undefined
+                  }
                 />
               </PopoverContent>
             </Popover>
-          )}
+          </Quiet>
           {collection && canCreate && (
             <NewRowMenu
               collection={collection}
@@ -377,62 +438,6 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
               }
             />
           )}
-          {collection && canManage && (
-            <Tooltip content={t("Automations")}>
-              <ToolButton
-                aria-label={t("Automations")}
-                onClick={() =>
-                  dialogs.openModal({
-                    title: t("Automations"),
-                    content: (
-                      <AutomationsDialog
-                        collection={collection}
-                        document={
-                          documentId ? documents.get(documentId) : undefined
-                        }
-                      />
-                    ),
-                  })
-                }
-              >
-                <LightningIcon size={18} />
-              </ToolButton>
-            </Tooltip>
-          )}
-          <Popover>
-            <Tooltip content={t("View settings")}>
-              <PopoverTrigger>
-                <ToolButton aria-label={t("View settings")}>
-                  <SettingsIcon size={18} />
-                </ToolButton>
-              </PopoverTrigger>
-            </Tooltip>
-            <PopoverContent
-              aria-label={t("View settings")}
-              width={280}
-              side="bottom"
-              align="end"
-            >
-              <ViewSettings
-                key={activeView.id}
-                view={activeView}
-                definitions={definitions}
-                scope={scope}
-                sourceTitle={
-                  attrs.sourceId
-                    ? documents.get(attrs.sourceId)?.displayTitle
-                    : undefined
-                }
-                documentId={documentId}
-                canDelete={attrs.views.length > 1}
-                onChange={updateView}
-                onScopeChange={(next, sourceId) =>
-                  update({ views: attrs.views, scope: next, sourceId })
-                }
-                onDelete={handleDeleteView}
-              />
-            </PopoverContent>
-          </Popover>
         </Tools>
       </Toolbar>
       {isSourceMissing ? (
@@ -508,6 +513,27 @@ const Tools = styled.div`
 
   @media print {
     display: none;
+  }
+`;
+
+// The controls that are not needed to read a view stay out of sight until
+// the pointer or the focus is on the database, or until one of them is in
+// use.
+const Quiet = styled.div<{ $pinned?: boolean }>`
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: ${(props) => (props.$pinned ? 1 : 0)};
+  transition: opacity 150ms ease;
+
+  ${Wrapper}:hover &,
+  ${Wrapper}:focus-within &,
+  &:has([aria-expanded="true"]) {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    opacity: 1;
   }
 `;
 

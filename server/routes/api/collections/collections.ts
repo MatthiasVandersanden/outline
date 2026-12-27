@@ -15,6 +15,7 @@ import {
 } from "@shared/types";
 import { ImportValidation } from "@shared/validations";
 import collectionDuplicator from "@server/commands/collectionDuplicator";
+import collectionPropertiesUpdater from "@server/commands/collectionPropertiesUpdater";
 import teamUpdater from "@server/commands/teamUpdater";
 import auth from "@server/middlewares/authentication";
 import { rateLimiter } from "@server/middlewares/rateLimiter";
@@ -749,7 +750,12 @@ router.post(
       sort,
       commenting,
       templateManagement,
-      propertyDefinitions,
+      propertyDefinitions: propertyDefinitions
+        ? await collectionPropertiesUpdater(ctx, {
+            collection,
+            definitions: propertyDefinitions,
+          })
+        : undefined,
     });
 
     const privacyChanged = collection.changed("permission");

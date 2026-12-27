@@ -12092,3 +12092,66 @@ describe("#documents.info cover on a public share", () => {
     expect(stored.status).toEqual(400);
   });
 });
+
+describe("#documents.graph", () => {
+  it("should require authentication", async () => {
+    const res = await server.post("/api/documents.graph");
+    expect(res.status).toEqual(401);
+  });
+
+  it("should return the documents and the edges between them", async () => {
+    const user = await buildUser();
+    const collection = await buildCollection({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    const parent = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      collectionId: collection.id,
+    });
+    const child = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      collectionId: collection.id,
+      parentDocumentId: parent.id,
+    });
+
+    const res = await server.post("/api/documents.graph", user, {
+      body: { collectionId: collection.id },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.nodes).toHaveLength(2);
+    expect(body.data.edges).toEqual([
+      { source: child.id, target: parent.id, type: "parent" },
+    ]);
+    expect(body.data.truncated).toEqual(false);
+  });
+
+  it("should reject a collection together with a document", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const res = await server.post("/api/documents.graph", user, {
+      body: { collectionId: document.collectionId, documentId: document.id },
+    });
+    expect(res.status).toEqual(400);
+  });
+
+  it("should not return the graph of a collection the user cannot read", async () => {
+    const user = await buildUser();
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      permission: null,
+    });
+
+    const res = await server.post("/api/documents.graph", user, {
+      body: { collectionId: collection.id },
+    });
+    expect(res.status).toEqual(403);
+  });
+});

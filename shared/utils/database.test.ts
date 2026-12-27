@@ -69,6 +69,31 @@ describe("sanitizeDatabaseAttrs", () => {
     });
   });
 
+  it("keeps the options of a timeline and drops a scale that does not exist", () => {
+    const { views } = sanitizeDatabaseAttrs({
+      views: [
+        {
+          id: "v1",
+          name: "Plan",
+          type: "timeline",
+          endDateProperty: "end",
+          colorBy: "status",
+          dependencyProperty: "blocked",
+          scale: "week",
+        },
+        { id: "v2", name: "Other", type: "timeline", scale: "year" },
+      ],
+    });
+
+    expect(views[0]).toMatchObject({
+      endDateProperty: "end",
+      colorBy: "status",
+      dependencyProperty: "blocked",
+      scale: "week",
+    });
+    expect(views[1]).not.toHaveProperty("scale");
+  });
+
   it("keeps a linked view only with a valid source", () => {
     expect(
       sanitizeDatabaseAttrs({ scope: "document", sourceId })
