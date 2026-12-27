@@ -23,6 +23,7 @@ import {
   CollapseIcon,
   ExpandedIcon,
   HashtagIcon,
+  DuplicateIcon,
   Heading4Icon,
   InfoIcon,
   TextWrapIcon,
@@ -53,6 +54,9 @@ import {
 } from "@shared/editor/queries/table";
 import type { CellSelection } from "prosemirror-tables";
 import TableCell from "@shared/editor/nodes/TableCell";
+import BlockBackground, {
+  blockBackgroundOf,
+} from "@shared/editor/marks/BlockBackground";
 import Highlight from "@shared/editor/marks/Highlight";
 import TextColor from "@shared/editor/marks/TextColor";
 import {
@@ -156,6 +160,25 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
     !headingLevel &&
     state.selection.$from.parent.isTextblock;
 
+  // A block is colored by a mark on its text, so an empty block has nothing
+  // to carry the color.
+  const blockBackgroundType = schema.marks.block_background;
+  const textBlock = state.selection.$from.parent;
+  const canColorBlock =
+    !!blockBackgroundType &&
+    canFormat &&
+    !ctx.readOnly &&
+    !isTableCell &&
+    !isMobile &&
+    textBlock.isTextblock &&
+    textBlock.content.size > 0 &&
+    textBlock.type.allowsMarkType(blockBackgroundType);
+  const blockBackground = canColorBlock
+    ? blockBackgroundOf(textBlock)
+    : undefined;
+  const canDuplicateBlock =
+    !!state.selection.$from.depth && !ctx.readOnly && !isMobile && !isTableCell;
+
   // The block controls come first, so they are the ones on screen with a bare
   // cursor and the bar scrolls right to the text controls for a selection.
   return [
@@ -257,6 +280,34 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
           icon: <CodeIcon />,
           active: () => false,
         },
+      ],
+    },
+    {
+      name: "setBlockBackground",
+      group: MenuItemGroup.block,
+      tooltip: t("Block color"),
+      icon: (
+        <CircleIcon
+          retainColor
+          color={blockBackground?.swatch ?? "transparent"}
+        />
+      ),
+      visible: canColorBlock,
+      children: (): MenuItem[] => [
+        {
+          name: "setBlockBackground",
+          label: t("Default"),
+          icon: <DottedCircleIcon retainColor color="transparent" />,
+          active: () => !blockBackground,
+          attrs: { color: null },
+        },
+        ...BlockBackground.presetColors.map((preset) => ({
+          name: "setBlockBackground",
+          label: colorLabel(preset.value),
+          icon: <CircleIcon retainColor color={preset.swatch} />,
+          active: () => preset === blockBackground,
+          attrs: { color: preset.value },
+        })),
       ],
     },
     {
@@ -588,7 +639,7 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
     },
     {
       name: "separator",
-      visible: canCopyBlockLink,
+      visible: canCopyBlockLink || canDuplicateBlock,
     },
     {
       name: "copyBlockLink",
@@ -596,6 +647,13 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
       icon: <HashtagIcon />,
       tooltip: t("Copy link to block"),
       visible: canCopyBlockLink,
+    },
+    {
+      name: "duplicateBlock",
+      group: MenuItemGroup.block,
+      icon: <DuplicateIcon />,
+      tooltip: t("Duplicate block"),
+      visible: canDuplicateBlock,
     },
     {
       name: "copyToClipboard",

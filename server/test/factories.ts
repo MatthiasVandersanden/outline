@@ -8,6 +8,8 @@ import { randomString } from "@shared/random";
 import { Hour } from "@shared/utils/time";
 import type { ProsemirrorData, ReactionSummary } from "@shared/types";
 import {
+  AutomationActionType,
+  AutomationTriggerType,
   CollectionPermission,
   FileOperationState,
   FileOperationType,
@@ -34,6 +36,7 @@ import {
   Group,
   GroupUser,
   Attachment,
+  Automation,
   IntegrationAuthentication,
   Integration,
   FileOperation,
@@ -1081,6 +1084,31 @@ export async function buildUserPasskey(
     counter: 0,
     transports: ["internal"],
     name: faker.word.noun(),
+    ...overrides,
+  });
+}
+
+/**
+ * Build an automation of a collection. Without a trigger it runs when a
+ * document is published, and creates a document.
+ *
+ * @param overrides Attributes to set on the automation, with its collection
+ * and the user that it acts as.
+ * @returns the automation.
+ */
+export async function buildAutomation(
+  overrides: Partial<Automation> & { collectionId: string; actorId: string }
+): Promise<Automation> {
+  const collection = await Collection.findByPk(overrides.collectionId, {
+    rejectOnEmpty: true,
+  });
+
+  return Automation.create({
+    name: faker.lorem.words(2),
+    teamId: collection.teamId,
+    createdById: overrides.actorId,
+    trigger: { type: AutomationTriggerType.DocumentCreated },
+    actions: [{ type: AutomationActionType.CreateDocument, title: "Created" }],
     ...overrides,
   });
 }

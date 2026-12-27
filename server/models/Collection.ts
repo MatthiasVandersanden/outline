@@ -53,8 +53,13 @@ import type {
   SourceMetadata,
   NavigationNode,
 } from "@shared/types";
-import { CollectionPermission, NavigationNodeType } from "@shared/types";
+import {
+  CollectionPermission,
+  NavigationNodeType,
+  PropertyType,
+} from "@shared/types";
 import { sortNavigationNodes } from "@shared/utils/collections";
+import { toError } from "@shared/utils/error";
 import slugify from "@server/utils/slugify";
 import {
   CollectionValidation,
@@ -64,6 +69,8 @@ import { parser } from "@server/editor";
 import { ValidationError } from "@server/errors";
 import type { Context } from "@server/types";
 import { toHookContext, type HookContextFields } from "@server/context";
+import Logger from "@server/logging/Logger";
+import AssignUniqueIdsTask from "@server/queues/tasks/AssignUniqueIdsTask";
 import { LockHelper } from "@server/storage/LockHelper";
 import { afterCommit } from "@server/storage/transaction";
 import { CacheHelper } from "@server/utils/CacheHelper";
@@ -349,6 +356,14 @@ class Collection extends ParanoidModel<
   propertyDefinitions: PropertyDefinition[] | null;
 
   /**
+   * The last number given out for each unique ID property, by property id.
+   * Only `nextPropertyNumber` writes it, so that numbers are never reused.
+   */
+  @AllowNull
+  @Column(DataType.JSONB)
+  propertyCounters: Record<string, number> | null;
+
+  /**
    * The collection that this collection is nested in. Nesting only organizes
    * collections, each collection keeps its own permissions.
    */
@@ -434,6 +449,69 @@ class Collection extends ParanoidModel<
 
       await afterCommit(options.transaction, setData);
     }
+  }
+
+  @BeforeUpdate
+  static checkUniqueIdTypes(model: Collection) {
+    if (!model.changed("propertyDefinitions")) {
+      return;
+    }
+    const current = new Map(
+      (model.propertyDefinitions ?? []).map((definition) => [
+        definition.id,
+        definition.type,
+      ])
+    );
+
+    // The values of another type would otherwise pass as numbers that the
+    // server gave out.
+    for (const definition of model.previous("propertyDefinitions") ?? []) {
+      const type = current.get(definition.id);
+      const isChanged = type !== undefined && type !== definition.type;
+      if (
+        isChanged &&
+        (type === PropertyType.UniqueId ||
+          definition.type === PropertyType.UniqueId)
+      ) {
+        throw ValidationError(
+          "A property cannot be changed to or from a unique ID"
+        );
+      }
+    }
+  }
+
+  @AfterUpdate
+  static async backfillUniqueIds(
+    model: Collection,
+    options: SaveOptions<Collection>
+  ) {
+    if (!model.changed("propertyDefinitions")) {
+      return;
+    }
+    const previous = model.previous("propertyDefinitions") ?? [];
+    const known = new Set(previous.map((definition) => definition.id));
+    const propertyIds = (model.propertyDefinitions ?? [])
+      .filter(
+        (definition) =>
+          definition.type === PropertyType.UniqueId && !known.has(definition.id)
+      )
+      .map((definition) => definition.id);
+    if (!propertyIds.length) {
+      return;
+    }
+
+    await afterCommit(options.transaction, async () => {
+      try {
+        // Values left under the id of a property that was removed earlier
+        // are replaced, they were not given out for this property.
+        await new AssignUniqueIdsTask().schedule({
+          collectionId: model.id,
+          propertyIds,
+        });
+      } catch (err) {
+        Logger.error("Failed to schedule unique ID backfill", toError(err));
+      }
+    });
   }
 
   @BeforeDestroy
@@ -764,6 +842,50 @@ class Collection extends ParanoidModel<
       ...collection.memberships,
     ].map((membership) => membership.userId);
     return uniq(membershipUserIds);
+  }
+
+  /**
+   * Take the next number of a unique ID property. The counter is raised in
+   * one statement, so two documents created at the same time never get the
+   * same number.
+   *
+   * @param collectionId the id of the collection that defines the property.
+   * @param propertyId the id of the unique ID property.
+   * @param transaction the transaction to run in, if any.
+   * @returns the number for the document.
+   * @throws if the collection does not exist.
+   */
+  static async nextPropertyNumber(
+    collectionId: string,
+    propertyId: string,
+    transaction?: Transaction | null
+  ): Promise<number> {
+    if (!this.sequelize) {
+      throw ValidationError("The database is not available");
+    }
+    const [rows] = await this.sequelize.query(
+      `UPDATE collections
+       SET "propertyCounters" = jsonb_set(
+         COALESCE("propertyCounters", '{}'::jsonb),
+         ARRAY[:propertyId],
+         to_jsonb(COALESCE(("propertyCounters"->>:propertyId)::int, 0) + 1)
+       )
+       WHERE id = :collectionId
+       RETURNING ("propertyCounters"->>:propertyId)::int AS number`,
+      {
+        replacements: { collectionId, propertyId },
+        transaction,
+      }
+    );
+    const row: unknown = Array.isArray(rows) ? rows[0] : undefined;
+    const number =
+      typeof row === "object" && row !== null && "number" in row
+        ? Number(row.number)
+        : NaN;
+    if (!Number.isInteger(number)) {
+      throw ValidationError("The collection of the property was not found");
+    }
+    return number;
   }
 
   /**

@@ -541,6 +541,15 @@ export class Environment {
   public RELEASE = this.toOptionalString(environment.RELEASE);
 
   /**
+   * The URL template of the map tiles that the map view of a database loads
+   * in the browser, with the placeholders {z}, {x} and {y}. Defaults to the
+   * tile server of OpenStreetMap.
+   */
+  @Public
+  @IsOptional()
+  public MAP_TILE_URL = this.toOptionalString(environment.MAP_TILE_URL);
+
+  /**
    * A Google Analytics 4 measurement ID.
    */
   @Public

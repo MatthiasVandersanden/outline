@@ -38,6 +38,7 @@ import {
   PopoverContent,
 } from "~/components/primitives/Popover";
 import { ListItem } from "./ListItem";
+import { SharePasswordSetting } from "./SharePasswordSetting";
 import { showErrorToast } from "./toasts";
 
 type Props = {
@@ -188,6 +189,10 @@ function ShareSettingsPopover({ share, children, open, onOpenChange }: Props) {
     },
     [share]
   );
+
+  const handlePasswordChanged = React.useCallback(() => {
+    hasChangesRef.current = true;
+  }, []);
 
   const handleExpiryCleared = React.useCallback(
     () => handleExpiryChanged(null),
@@ -444,6 +449,7 @@ function ShareSettingsPopover({ share, children, open, onOpenChange }: Props) {
             />
           }
         />
+        <SharePasswordSetting share={share} onChange={handlePasswordChanged} />
       </PopoverContent>
     </Popover>
   );

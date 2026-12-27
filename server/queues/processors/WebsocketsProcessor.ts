@@ -239,7 +239,9 @@ export default class WebsocketsProcessor {
       }
 
       case "documents.add_reaction":
-      case "documents.remove_reaction": {
+      case "documents.remove_reaction":
+      case "documents.verify":
+      case "documents.unverify": {
         const document = await Document.findByPk(event.documentId);
         if (!document) {
           return;

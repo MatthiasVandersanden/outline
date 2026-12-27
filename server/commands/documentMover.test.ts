@@ -1,3 +1,4 @@
+import { PropertyType } from "@shared/types";
 import { Collection } from "@server/models";
 import Pin from "@server/models/Pin";
 import {
@@ -362,5 +363,50 @@ describe("documentMover", () => {
     expect(response.documents[0].collection).toBeNull();
     expect(response.documents[0].updatedBy.id).toEqual(user.id);
     expect(response.documents[0].publishedAt).toBeNull();
+  });
+
+  it("should number the document and its children in a collection with a unique ID", async () => {
+    const team = await buildTeam();
+    const user = await buildUser({ teamId: team.id });
+    const collection = await buildCollection({
+      userId: user.id,
+      teamId: team.id,
+    });
+    const target = await buildCollection({
+      userId: user.id,
+      teamId: team.id,
+      propertyDefinitions: [
+        { id: "uid", name: "ID", type: PropertyType.UniqueId },
+      ],
+    });
+    const document = await buildDocument({
+      userId: user.id,
+      collectionId: collection.id,
+      teamId: team.id,
+      properties: { uid: 99 },
+    });
+    const child = await buildDocument({
+      parentDocumentId: document.id,
+      collectionId: collection.id,
+      teamId: team.id,
+      userId: user.id,
+      properties: { uid: 99 },
+    });
+    await collection.addDocumentToStructure(child);
+
+    await withContext(user, (ctx) =>
+      documentMover(ctx, {
+        document,
+        collectionId: target.id,
+        parentDocumentId: undefined,
+        index: 0,
+      })
+    );
+    await document.reload();
+    await child.reload();
+
+    expect([document.properties?.uid, child.properties?.uid].sort()).toEqual([
+      1, 2,
+    ]);
   });
 });

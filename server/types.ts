@@ -22,6 +22,7 @@ import type {
   AccessRequest,
   ApiKey,
   Attachment,
+  Automation,
   AuthenticationProvider,
   FileOperation,
   Revision,
@@ -308,6 +309,11 @@ export type DocumentEvent = BaseEvent<Document> &
           emoji: string;
         };
       }
+    | {
+        name: "documents.verify" | "documents.unverify";
+        documentId: string;
+        collectionId: string;
+      }
     | DocumentMovedEvent
     | AccessRequestEvent
   );
@@ -445,6 +451,12 @@ export type TeamEvent = BaseEvent<Team> & {
   name: "teams.create" | "teams.update" | "teams.delete" | "teams.destroy";
 };
 
+export type AutomationEvent = BaseEvent<Automation> & {
+  name: "automations.create" | "automations.update" | "automations.delete";
+  modelId: string;
+  collectionId: string;
+};
+
 export type PinEvent = BaseEvent<Pin> & {
   name: "pins.create" | "pins.update" | "pins.delete";
   modelId: string;
@@ -578,6 +590,7 @@ export type ImportEvent = BaseEvent<Import<any>> & {
 export type Event =
   | ApiKeyEvent
   | AttachmentEvent
+  | AutomationEvent
   | AuthenticationProviderEvent
   | DocumentEvent
   | DocumentUserEvent

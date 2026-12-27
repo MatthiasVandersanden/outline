@@ -35,6 +35,8 @@ import documentMover from "@server/commands/documentMover";
 import documentPermanentDeleter from "@server/commands/documentPermanentDeleter";
 import documentRestorer from "@server/commands/documentRestorer";
 import documentReactor from "@server/commands/documentReactor";
+import documentVerifier from "@server/commands/documentVerifier";
+import { shareAccessFromContext } from "@server/utils/shareUnlock";
 import documentUpdater from "@server/commands/documentUpdater";
 import personalCollectionLoader, {
   resolvePersonalCollectionId,
@@ -636,6 +638,7 @@ router.post(
         id: shareId,
         documentId: id,
         teamId: teamFromCtx?.id,
+        access: shareAccessFromContext(ctx),
       });
 
       document = result.document;
@@ -1214,6 +1217,7 @@ router.post(
       const result = await loadPublicShare({
         id: shareId,
         teamId: teamFromCtx?.id,
+        access: shareAccessFromContext(ctx),
       });
 
       share = result.share;
@@ -1547,6 +1551,48 @@ router.post(
 
     ctx.body = {
       data: await Document.tagCounts(user),
+    };
+  }
+);
+
+router.post(
+  "documents.verify",
+  auth(),
+  validate(T.DocumentsVerifySchema),
+  transaction(),
+  async (ctx: Context<T.DocumentsVerifyReq>) => {
+    const { id, expiresAt } = ctx.input.body;
+    const { user } = ctx.auth;
+
+    const document = await Document.findByPkWithCtx(ctx, id);
+    authorize(user, "verify", document);
+
+    await documentVerifier(ctx, { document, verified: true, expiresAt });
+
+    ctx.body = {
+      data: await presentDocument(ctx, document, { includeData: false }),
+      policies: presentPolicies(user, [document]),
+    };
+  }
+);
+
+router.post(
+  "documents.unverify",
+  auth(),
+  validate(T.DocumentsUnverifySchema),
+  transaction(),
+  async (ctx: Context<T.DocumentsUnverifyReq>) => {
+    const { id } = ctx.input.body;
+    const { user } = ctx.auth;
+
+    const document = await Document.findByPkWithCtx(ctx, id);
+    authorize(user, "unverify", document);
+
+    await documentVerifier(ctx, { document, verified: false });
+
+    ctx.body = {
+      data: await presentDocument(ctx, document, { includeData: false }),
+      policies: presentPolicies(user, [document]),
     };
   }
 );

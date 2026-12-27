@@ -1,5 +1,5 @@
 import { observer } from "mobx-react";
-import { OpenIcon, PlusIcon } from "outline-icons";
+import { CollapsedIcon, OpenIcon, PlusIcon } from "outline-icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -9,28 +9,32 @@ import { s } from "@shared/styles";
 import type { PropertyDefinition, PropertyValues } from "@shared/types";
 import { PropertyType } from "@shared/types";
 import { parseCover } from "@shared/utils/cover";
+import { isEditableType, isEmptyValue } from "@shared/utils/properties";
 import { DocumentValidation } from "@shared/validations";
 import Button from "~/components/Button";
 import NudeButton from "~/components/NudeButton";
+import { propertyValueOf } from "~/components/Properties/computed";
 import {
   PropertyNew,
   PropertySettings,
 } from "~/components/Properties/PropertySettings";
 import { PropertyValueEditor } from "~/components/Properties/PropertyValueEditor";
-import {
-  PropertyTypeIcon,
-  rollupValueFor,
-} from "~/components/Properties/propertyTypes";
+import { PropertyTypeIcon } from "~/components/Properties/propertyTypes";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "~/components/primitives/Popover";
 import useStores from "~/hooks/useStores";
+import Tooltip from "~/components/Tooltip";
+import { Groups } from "./Groups";
 import type { LayoutProps, Row } from "./types";
 
-/** The most properties shown on a gallery card or a list row. */
+/** The most properties shown on a card or a list row. */
 const maxSummaryProperties = 4;
+
+/** How deep the sub-items of a row can be opened. */
+const maxSubItemDepth = 5;
 
 interface CellProps {
   /** The row of the cell. */
@@ -39,22 +43,33 @@ interface CellProps {
   definition: PropertyDefinition;
   /** Whether the value cannot be changed here. */
   readOnly?: boolean;
-  /** The collection, to add options from the cell, if the user may. */
-  layout: Pick<LayoutProps, "collection" | "canManage">;
+  /** Whether the value is in a table column, where numbers align to the end. */
+  inColumn?: boolean;
+  /** The collection and its properties, and whether options can be added. */
+  layout: Pick<LayoutProps, "collection" | "canManage" | "definitions">;
 }
 
-/** The value of one property of a row. */
-const Cell = observer(function Cell_({
+/**
+ * The value of one property of a row, edited in place by users that may.
+ *
+ * @param props the row, the property and the layout.
+ * @returns the value.
+ */
+export const Cell = observer(function Cell_({
   row,
   definition,
   readOnly,
+  inColumn,
   layout,
 }: CellProps) {
   const { t } = useTranslation();
   const { documents, policies } = useStores();
   const { document } = row;
   const canUpdate =
-    !readOnly && !!policies.abilities(document.id).update && !document.isLocked;
+    !readOnly &&
+    isEditableType(definition.type) &&
+    !!policies.abilities(document.id).update &&
+    !document.isLocked;
   const hasOptions =
     definition.type === PropertyType.Select ||
     definition.type === PropertyType.MultiSelect;
@@ -62,10 +77,15 @@ const Cell = observer(function Cell_({
   return (
     <PropertyValueEditor
       definition={definition}
-      value={document.properties[definition.id]}
+      value={propertyValueOf(
+        definition,
+        document,
+        layout.definitions,
+        documents
+      )}
       readOnly={!canUpdate}
       placeholder=""
-      alignNumbers
+      alignNumbers={inColumn}
       onChange={(value) => {
         document.setProperty(definition.id, value).catch(() => {
           toast.error(t("The property could not be saved."));
@@ -76,13 +96,72 @@ const Cell = observer(function Cell_({
           ? (name) => layout.collection.addPropertyOption(definition.id, name)
           : undefined
       }
-      rollupValue={rollupValueFor(definition, document.properties, documents)}
     />
   );
 });
 
+interface SummaryProps {
+  /** The row. */
+  row: Row;
+  /** The layout that the row is shown in. */
+  layout: Pick<
+    LayoutProps,
+    "columns" | "collection" | "canManage" | "definitions"
+  >;
+  /** The id of a property to leave out, for example the one grouped by. */
+  exclude?: string;
+}
+
+/**
+ * The first few properties of a row that have a value, read-only, for a
+ * card or a list row.
+ *
+ * @param props the row and the layout.
+ * @returns the values.
+ */
+export const RowSummary = observer(function RowSummary_({
+  row,
+  layout,
+  exclude,
+}: SummaryProps) {
+  const shown = layout.columns
+    .filter(
+      (definition) =>
+        definition.id !== exclude &&
+        !isEmptyValue(row.properties[definition.id]) &&
+        row.properties[definition.id] !== false
+    )
+    .slice(0, maxSummaryProperties);
+
+  return (
+    <>
+      {shown.map((definition) => (
+        <ListValue key={definition.id} title={definition.name}>
+          <Cell row={row} definition={definition} layout={layout} readOnly />
+        </ListValue>
+      ))}
+    </>
+  );
+});
+
+interface TitleCellProps {
+  /** The row. */
+  row: Row;
+  /** How deep the row is nested in the row that it is a sub-item of. */
+  depth: number;
+  /** Whether the sub-items are shown, undefined if the row has none. */
+  expanded?: boolean;
+  /** Shows or hides the sub-items. */
+  onToggle?: () => void;
+}
+
 /** The title of a row in the table, editable for users that may. */
-const TitleCell = observer(function TitleCell_({ row }: { row: Row }) {
+const TitleCell = observer(function TitleCell_({
+  row,
+  depth,
+  expanded,
+  onToggle,
+}: TitleCellProps) {
   const { t } = useTranslation();
   const { policies } = useStores();
   const { document } = row;
@@ -110,7 +189,19 @@ const TitleCell = observer(function TitleCell_({ row }: { row: Row }) {
   };
 
   return (
-    <TitleWrapper>
+    <TitleWrapper style={{ paddingInlineStart: depth * 20 }}>
+      {onToggle && (
+        <Tooltip content={expanded ? t("Hide sub-items") : t("Show sub-items")}>
+          <SubItemToggle
+            onClick={onToggle}
+            aria-expanded={!!expanded}
+            aria-label={t("Sub-items of {{ title }}", row)}
+            $expanded={!!expanded}
+          >
+            <CollapsedIcon size={18} />
+          </SubItemToggle>
+        </Tooltip>
+      )}
       {canUpdate ? (
         <TitleInput
           type="text"
@@ -130,113 +221,236 @@ const TitleCell = observer(function TitleCell_({ row }: { row: Row }) {
       ) : (
         <TitleLink to={document.path}>{document.displayTitle}</TitleLink>
       )}
-      <OpenLink to={document.path} aria-label={t("Open {{ title }}", row)}>
-        <OpenIcon size={16} />
-        {t("Open")}
-      </OpenLink>
+      <Tooltip content={t("Open the document")}>
+        <OpenLink to={document.path} aria-label={t("Open {{ title }}", row)}>
+          <OpenIcon size={16} />
+          {t("Open")}
+        </OpenLink>
+      </Tooltip>
     </TitleWrapper>
+  );
+});
+
+interface TableRowsProps {
+  /** The rows to show. */
+  rows: Row[];
+  /** How deep the rows are nested as sub-items. */
+  depth: number;
+  /** The layout of the table. */
+  layout: LayoutProps;
+}
+
+/** The rows of a table, each followed by its sub-items when they are open. */
+const TableRows = observer(function TableRows_({
+  rows,
+  depth,
+  layout,
+}: TableRowsProps) {
+  const { documents } = useStores();
+  const { columns, collection, canManage, view, childRows } = layout;
+  const [expanded, setExpanded] = React.useState<readonly string[]>([]);
+  const withSubItems = !!view.showSubItems && depth < maxSubItemDepth;
+
+  const toggle = (id: string) => {
+    if (expanded.includes(id)) {
+      setExpanded(expanded.filter((item) => item !== id));
+      return;
+    }
+    setExpanded([...expanded, id]);
+    void documents
+      .fetchPage({ parentDocumentId: id, collectionId: collection.id })
+      .catch(() => undefined);
+  };
+
+  return (
+    <>
+      {rows.map((row) => {
+        const hasSubItems =
+          withSubItems && collection.getChildrenForDocument(row.id).length > 0;
+        const isExpanded = hasSubItems && expanded.includes(row.id);
+
+        return (
+          <React.Fragment key={row.id}>
+            <TableRow role="row">
+              <TableCell role="cell">
+                <TitleCell
+                  row={row}
+                  depth={depth}
+                  expanded={hasSubItems ? isExpanded : undefined}
+                  onToggle={hasSubItems ? () => toggle(row.id) : undefined}
+                />
+              </TableCell>
+              {columns.map((definition) => (
+                <TableCell role="cell" key={definition.id}>
+                  <Cell
+                    row={row}
+                    definition={definition}
+                    layout={layout}
+                    inColumn
+                  />
+                </TableCell>
+              ))}
+              {canManage && <TableCell role="cell" aria-hidden />}
+            </TableRow>
+            {isExpanded && (
+              <TableRows
+                rows={childRows(row.id)}
+                depth={depth + 1}
+                layout={layout}
+              />
+            )}
+          </React.Fragment>
+        );
+      })}
+    </>
   );
 });
 
 /**
  * Shows the rows as a table: one column for the title and one for each
- * property. Values are edited in place.
+ * property. Values are edited in place. A grouped view has one table for
+ * each group.
  *
  * @param props the rows, the columns and the handlers.
  * @returns the table.
  */
 export const TableLayout = observer(function TableLayout_(props: LayoutProps) {
-  const { rows, columns, collection, canManage, canCreate, onCreate } = props;
+  const { columns, collection, canManage, canCreate, onCreate } = props;
   const { t } = useTranslation();
   const [isAdding, setAdding] = React.useState(false);
+
+  // Fixed widths keep the columns of the tables of all groups aligned.
   const template = [
-    "minmax(240px, 2fr)",
-    ...columns.map(() => "minmax(160px, 1fr)"),
+    "280px",
+    ...columns.map(() => "180px"),
     ...(canManage ? ["44px"] : []),
   ].join(" ");
 
-  return (
-    <Scroll>
-      <Table role="table" style={{ gridTemplateColumns: template }}>
-        <TableRow role="row">
-          <HeaderCell role="columnheader">{t("Title")}</HeaderCell>
-          {columns.map((definition) => (
-            <HeaderCell role="columnheader" key={definition.id}>
-              {canManage ? (
-                <Popover>
-                  <PopoverTrigger>
-                    <HeaderButton
-                      aria-label={t("Edit property {{ name }}", definition)}
-                    >
-                      <PropertyTypeIcon type={definition.type} size={16} />
-                      <span>{definition.name}</span>
-                    </HeaderButton>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    aria-label={definition.name}
-                    width={280}
-                    side="bottom"
-                    align="start"
-                  >
-                    <PropertySettings
-                      collection={collection}
-                      definition={definition}
-                    />
-                  </PopoverContent>
-                </Popover>
-              ) : (
-                <HeaderLabel>
-                  <PropertyTypeIcon type={definition.type} size={16} />
-                  <span>{definition.name}</span>
-                </HeaderLabel>
-              )}
-            </HeaderCell>
-          ))}
-          {canManage && (
-            <HeaderCell role="columnheader">
-              <Popover open={isAdding} onOpenChange={setAdding}>
+  const header = (
+    <TableRow role="row">
+      <HeaderCell role="columnheader">{t("Title")}</HeaderCell>
+      {columns.map((definition) => (
+        <HeaderCell role="columnheader" key={definition.id}>
+          {canManage ? (
+            <Popover>
+              <Tooltip content={t("Edit property")}>
                 <PopoverTrigger>
-                  <HeaderButton aria-label={t("Add property")}>
-                    <PlusIcon size={18} />
+                  <HeaderButton
+                    aria-label={t("Edit property {{ name }}", definition)}
+                  >
+                    <PropertyTypeIcon type={definition.type} size={16} />
+                    <span>{definition.name}</span>
                   </HeaderButton>
                 </PopoverTrigger>
-                <PopoverContent
-                  aria-label={t("Add property")}
-                  width={260}
-                  side="bottom"
-                  align="end"
-                >
-                  <PropertyNew
-                    collection={collection}
-                    onAdd={() => setAdding(false)}
-                  />
-                </PopoverContent>
-              </Popover>
-            </HeaderCell>
+              </Tooltip>
+              <PopoverContent
+                aria-label={definition.name}
+                width={280}
+                side="bottom"
+                align="start"
+              >
+                <PropertySettings
+                  collection={collection}
+                  definition={definition}
+                />
+              </PopoverContent>
+            </Popover>
+          ) : (
+            <HeaderLabel>
+              <PropertyTypeIcon type={definition.type} size={16} />
+              <span>{definition.name}</span>
+            </HeaderLabel>
           )}
-        </TableRow>
-        {rows.map((row) => (
-          <TableRow role="row" key={row.id}>
-            <TableCell role="cell">
-              <TitleCell row={row} />
-            </TableCell>
-            {columns.map((definition) => (
-              <TableCell role="cell" key={definition.id}>
-                <Cell row={row} definition={definition} layout={props} />
-              </TableCell>
-            ))}
-            {canManage && <TableCell role="cell" aria-hidden />}
-          </TableRow>
-        ))}
-      </Table>
-      {!rows.length && <EmptyState />}
-      {canCreate && (
-        <NewRow onClick={() => onCreate()}>
-          <PlusIcon size={18} />
-          {t("New")}
-        </NewRow>
+        </HeaderCell>
+      ))}
+      {canManage && (
+        <HeaderCell role="columnheader">
+          <Popover open={isAdding} onOpenChange={setAdding}>
+            <Tooltip content={t("Add property")}>
+              <PopoverTrigger>
+                <HeaderButton aria-label={t("Add property")}>
+                  <PlusIcon size={18} />
+                </HeaderButton>
+              </PopoverTrigger>
+            </Tooltip>
+            <PopoverContent
+              aria-label={t("Add property")}
+              width={260}
+              side="bottom"
+              align="end"
+            >
+              <PropertyNew
+                collection={collection}
+                onAdd={() => setAdding(false)}
+              />
+            </PopoverContent>
+          </Popover>
+        </HeaderCell>
       )}
+    </TableRow>
+  );
+
+  return (
+    <Scroll>
+      <Groups layout={props}>
+        {(rows, defaults) => (
+          <>
+            <Table role="table" style={{ gridTemplateColumns: template }}>
+              {header}
+              <TableRows rows={rows} depth={0} layout={props} />
+            </Table>
+            {!rows.length && <EmptyState />}
+            {canCreate && (
+              <NewRowButton onClick={() => onCreate({ values: defaults })}>
+                <PlusIcon size={18} />
+                {t("New")}
+              </NewRowButton>
+            )}
+          </>
+        )}
+      </Groups>
     </Scroll>
+  );
+});
+
+interface ListRowsProps {
+  /** The rows to show. */
+  rows: Row[];
+  /** How deep the rows are nested as sub-items. */
+  depth: number;
+  /** The layout of the list. */
+  layout: LayoutProps;
+}
+
+/** The rows of a list, each followed by its sub-items. */
+const ListRows = observer(function ListRows_({
+  rows,
+  depth,
+  layout,
+}: ListRowsProps) {
+  const { view, childRows } = layout;
+  const withSubItems = !!view.showSubItems && depth < maxSubItemDepth;
+
+  return (
+    <>
+      {rows.map((row) => (
+        <React.Fragment key={row.id}>
+          <ListRow style={{ paddingInlineStart: 6 + depth * 20 }}>
+            <ListTitle to={row.document.path}>{row.title}</ListTitle>
+            <ListValues>
+              <RowSummary row={row} layout={layout} />
+            </ListValues>
+          </ListRow>
+          {withSubItems && (
+            <ListRows
+              rows={childRows(row.id)}
+              depth={depth + 1}
+              layout={layout}
+            />
+          )}
+        </React.Fragment>
+      ))}
+    </>
   );
 });
 
@@ -248,37 +462,24 @@ export const TableLayout = observer(function TableLayout_(props: LayoutProps) {
  * @returns the list.
  */
 export const ListLayout = observer(function ListLayout_(props: LayoutProps) {
-  const { rows, columns, canCreate, onCreate } = props;
+  const { canCreate, onCreate } = props;
   const { t } = useTranslation();
-  const shown = columns.slice(0, maxSummaryProperties);
 
   return (
-    <div>
-      {rows.map((row) => (
-        <ListRow key={row.id}>
-          <ListTitle to={row.document.path}>{row.title}</ListTitle>
-          <ListValues>
-            {shown.map((definition) => (
-              <ListValue key={definition.id} title={definition.name}>
-                <Cell
-                  row={row}
-                  definition={definition}
-                  layout={props}
-                  readOnly
-                />
-              </ListValue>
-            ))}
-          </ListValues>
-        </ListRow>
-      ))}
-      {!rows.length && <EmptyState />}
-      {canCreate && (
-        <NewRow onClick={() => onCreate()}>
-          <PlusIcon size={18} />
-          {t("New")}
-        </NewRow>
+    <Groups layout={props}>
+      {(rows, defaults) => (
+        <div>
+          <ListRows rows={rows} depth={0} layout={props} />
+          {!rows.length && <EmptyState />}
+          {canCreate && (
+            <NewRowButton onClick={() => onCreate({ values: defaults })}>
+              <PlusIcon size={18} />
+              {t("New")}
+            </NewRowButton>
+          )}
+        </div>
       )}
-    </div>
+    </Groups>
   );
 });
 
@@ -292,69 +493,63 @@ export const ListLayout = observer(function ListLayout_(props: LayoutProps) {
 export const GalleryLayout = observer(function GalleryLayout_(
   props: LayoutProps
 ) {
-  const { rows, columns, canCreate, onCreate } = props;
+  const { canCreate, onCreate } = props;
   const { t } = useTranslation();
-  const shown = columns.slice(0, maxSummaryProperties);
 
   return (
-    <>
-      <Gallery>
-        {rows.map((row) => {
-          const cover = parseCover(row.document.coverImage);
+    <Groups layout={props}>
+      {(rows, defaults) => (
+        <>
+          <Gallery>
+            {rows.map((row) => {
+              const cover = parseCover(row.document.coverImage);
 
-          return (
-            <Card key={row.id}>
-              <CardCover
-                to={row.document.path}
-                aria-label={t("Open {{ title }}", row)}
-                style={
-                  cover?.type === "color"
-                    ? { background: cover.color }
-                    : undefined
-                }
-              >
-                {cover?.type === "image" && (
-                  <img
-                    src={cover.url}
-                    alt=""
-                    loading="lazy"
-                    style={{
-                      objectPosition: `center ${row.document.coverPosition ?? 50}%`,
-                    }}
-                  />
-                )}
-              </CardCover>
-              <CardBody>
-                <CardTitle to={row.document.path}>{row.title}</CardTitle>
-                {shown.map((definition) => (
-                  <ListValue key={definition.id} title={definition.name}>
-                    <Cell
-                      row={row}
-                      definition={definition}
-                      layout={props}
-                      readOnly
-                    />
-                  </ListValue>
-                ))}
-              </CardBody>
-            </Card>
-          );
-        })}
-        {canCreate && (
-          <NewCard onClick={() => onCreate()}>
-            <PlusIcon size={18} />
-            {t("New")}
-          </NewCard>
-        )}
-      </Gallery>
-      {!rows.length && !canCreate && <EmptyState />}
-    </>
+              return (
+                <Card key={row.id}>
+                  <CardCover
+                    to={row.document.path}
+                    aria-label={t("Open {{ title }}", row)}
+                    style={
+                      cover?.type === "color"
+                        ? { background: cover.color }
+                        : undefined
+                    }
+                  >
+                    {cover?.type === "image" && (
+                      <img
+                        src={cover.url}
+                        alt=""
+                        loading="lazy"
+                        style={{
+                          objectPosition: `center ${row.document.coverPosition ?? 50}%`,
+                        }}
+                      />
+                    )}
+                  </CardCover>
+                  <CardBody>
+                    <CardTitle to={row.document.path}>{row.title}</CardTitle>
+                    <RowSummary row={row} layout={props} />
+                  </CardBody>
+                </Card>
+              );
+            })}
+            {canCreate && (
+              <NewCard onClick={() => onCreate({ values: defaults })}>
+                <PlusIcon size={18} />
+                {t("New")}
+              </NewCard>
+            )}
+          </Gallery>
+          {!rows.length && !canCreate && <EmptyState />}
+        </>
+      )}
+    </Groups>
   );
 });
 
 /**
  * Shows a form that adds a row: a field for the title and one for each
- * property of the view.
+ * property of the view that users can set.
  *
  * @param props the columns and the handler that adds the row.
  * @returns the form.
@@ -365,7 +560,7 @@ export const FormLayout = observer(function FormLayout_(props: LayoutProps) {
   const [title, setTitle] = React.useState("");
   const [values, setValues] = React.useState<PropertyValues>({});
   const [isSaving, setSaving] = React.useState(false);
-  const fields = columns.filter((d) => d.type !== PropertyType.Rollup);
+  const fields = columns.filter((d) => isEditableType(d.type));
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -374,7 +569,7 @@ export const FormLayout = observer(function FormLayout_(props: LayoutProps) {
     }
     setSaving(true);
     try {
-      await onCreate(title.trim(), values);
+      await onCreate({ title: title.trim(), values });
       setTitle("");
       setValues({});
       toast.success(t("Your response was added."));
@@ -433,15 +628,33 @@ export const FormLayout = observer(function FormLayout_(props: LayoutProps) {
   );
 });
 
-function EmptyState() {
+/**
+ * A note for a view that has no rows to show.
+ *
+ * @returns the note.
+ */
+export function EmptyState() {
   const { t } = useTranslation();
   return <Empty>{t("No documents to show.")}</Empty>;
 }
 
-const Empty = styled.div`
+/** A note inside a database view, for example that it has no rows. */
+export const Empty = styled.div`
   padding: 16px 8px;
   color: ${s("textTertiary")};
   font-size: 14px;
+`;
+
+const SubItemToggle = styled(NudeButton)<{ $expanded: boolean }>`
+  flex-shrink: 0;
+  width: 20px;
+  height: 24px;
+  color: ${s("textTertiary")};
+
+  svg {
+    transform: rotate(${(props) => (props.$expanded ? "90deg" : "0deg")});
+    transition: transform 100ms ease-out;
+  }
 `;
 
 const Scroll = styled.div`
@@ -606,7 +819,8 @@ const TitleLink = styled(Link)`
   }
 `;
 
-const NewRow = styled(NudeButton)`
+/** The button under the rows of a view that adds a row. */
+export const NewRowButton = styled(NudeButton)`
   display: flex;
   align-items: center;
   gap: 2px;
@@ -665,7 +879,8 @@ const ListValues = styled.div`
   min-width: 0;
 `;
 
-const ListValue = styled.div`
+/** One property value in the summary of a row or card. */
+export const ListValue = styled.div`
   min-width: 0;
   max-width: 220px;
   color: ${s("textSecondary")};
@@ -718,7 +933,8 @@ const CardBody = styled.div`
   font-size: 14px;
 `;
 
-const CardTitle = styled(Link)`
+/** The title of a row on a card, as a link to the document. */
+export const CardTitle = styled(Link)`
   padding: 0 6px 2px;
 
   && {

@@ -102,10 +102,13 @@ export default class ShareSubscriptionNotificationsTask extends BaseTask<Revisio
     document: Document
   ): Promise<boolean> {
     try {
+      // No access is passed, so that a share with a password is not served
+      // and sends no update emails.
       await loadPublicShare({
         id: share.id,
         documentId: document.id,
         teamId: share.teamId,
+        access: {},
       });
       return true;
     } catch (_err) {

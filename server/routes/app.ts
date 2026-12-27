@@ -28,7 +28,9 @@ import prefetchTags from "@server/utils/prefetchTags";
 import readManifestFile from "@server/utils/readManifestFile";
 import { RedisPrefixHelper } from "@server/utils/RedisPrefixHelper";
 import { isInvalidAppPath } from "@server/utils/url";
+import { errToId } from "@shared/utils/error";
 import { loadPublicShare } from "@server/commands/shareLoader";
+import { shareAccessFromContext } from "@server/utils/shareUnlock";
 import {
   getWorkspaceRedirectUrl,
   getWorkspaceRenderOptions,
@@ -318,6 +320,7 @@ export const renderShare = async (ctx: AppRouterContext, next: Next) => {
       collectionId: collectionSlug,
       documentId: documentSlug,
       teamId: team?.id,
+      access: shareAccessFromContext(ctx),
     });
     share = result.share;
     collection = result.collection;
@@ -346,9 +349,13 @@ export const renderShare = async (ctx: AppRouterContext, next: Next) => {
           )
         : undefined,
     ]);
-  } catch (_err) {
-    // If the share or document does not exist, return a 404.
-    ctx.status = 404;
+  } catch (err) {
+    // A share that waits for its password is served as the app without any of
+    // its content. The app then asks for the password. If the share or
+    // document does not exist, return a 404.
+    if (errToId(err) !== "share_password_required") {
+      ctx.status = 404;
+    }
   }
 
   // The markdown representation lives at the same path with a .md suffix, only
@@ -376,6 +383,7 @@ export const renderShare = async (ctx: AppRouterContext, next: Next) => {
       signedUrls: 86400, // 24 hours
       teamId: share?.teamId,
       commonMark: true,
+      isPublic: true,
     });
 
     // Append child documents list if the share includes them

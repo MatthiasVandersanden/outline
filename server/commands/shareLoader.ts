@@ -9,23 +9,87 @@ import {
   InvalidRequestError,
   NotFoundError,
   PaymentRequiredError,
+  SharePasswordRequiredError,
 } from "@server/errors";
 import type { User } from "@server/models";
 import { Collection, Document, Share } from "@server/models";
 import { authorize, can } from "@server/policies";
+
+/**
+ * Who is asking for a public share. A share that is protected by a password
+ * is only loaded for a visitor that entered the password, or for a signed-in
+ * user that can read the shared content anyway.
+ */
+export interface ShareAccess {
+  /** The signed-in user of the request, if any. */
+  user?: User;
+  /**
+   * Returns the unlock token that the visitor holds for a share, see
+   * `Share.createUnlockToken`.
+   *
+   * @param shareId the id of the share.
+   * @returns the token, if the visitor has one.
+   */
+  unlockToken?: (shareId: string) => string | undefined;
+}
 
 type LoadPublicShareProps = {
   id: string;
   collectionId?: string;
   documentId?: string;
   teamId?: string;
+  /** Who is asking. Required, so that no caller skips the password check. */
+  access: ShareAccess;
 };
 
+/**
+ * Whether a user can read the content that a share exposes without the share.
+ *
+ * @param user the user.
+ * @param share the share, with its team loaded.
+ * @returns true if the user can read the shared document or collection.
+ */
+async function canReadSharedContent(user: User, share: Share) {
+  if (user.teamId !== share.teamId) {
+    return false;
+  }
+
+  if (share.collectionId) {
+    const collection = await Collection.unsafeFindByPk(share.collectionId, {
+      userId: user.id,
+    });
+    return can(user, "read", collection);
+  }
+
+  if (share.documentId) {
+    const document = await Document.unsafeFindByPk(share.documentId, {
+      userId: user.id,
+    });
+    return can(user, "read", document);
+  }
+
+  return false;
+}
+
+/**
+ * Loads a published share with the content that it exposes, for a request
+ * that is not authorized by membership.
+ *
+ * @param props the id of the share, optionally the collection or document
+ * within it, the team of the request, and who is asking.
+ * @returns the share, its tree of documents, and the collection or document.
+ * @throws NotFoundError if the share does not exist or is not available.
+ * @throws AuthorizationError if sharing is disabled, or the collection or
+ * document is not part of the share.
+ * @throws SharePasswordRequiredError if the share is protected by a password
+ * that the visitor has not entered.
+ */
 export async function loadPublicShare({
   id,
   collectionId,
   documentId,
   teamId,
+  access,
 }: LoadPublicShareProps) {
   const urlId =
     !isUUID(id) && UrlHelper.SHARE_URL_SLUG_REGEX.test(id) ? id : undefined;
@@ -89,6 +153,14 @@ export async function loadPublicShare({
     (!isDraftWithoutCollection && !associatedCollection?.sharing)
   ) {
     throw AuthorizationError();
+  }
+
+  // Nothing of the share is read or returned before the password check.
+  if (
+    !share.isUnlockedBy(access.unlockToken?.(share.id)) &&
+    !(access.user && (await canReadSharedContent(access.user, share)))
+  ) {
+    throw SharePasswordRequiredError();
   }
 
   let sharedTree: NavigationNode | null = null;

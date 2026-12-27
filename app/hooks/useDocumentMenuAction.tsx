@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { SearchIcon } from "outline-icons";
+import { CheckmarkIcon, CloseIcon, SearchIcon } from "outline-icons";
 import { ActionSeparator, createAction, createRootMenuAction } from "~/actions";
 import {
   restoreDocument,
@@ -41,9 +41,14 @@ import {
   unsetHomeDocument,
 } from "~/actions/definitions/documents";
 import { renameActionFactory } from "~/actions/definitions/common";
+import {
+  unverifyDocument,
+  verifyDocument,
+} from "~/actions/definitions/verification";
 import { ActiveDocumentSection } from "~/actions/sections";
 import useMobile from "./useMobile";
 import type Template from "~/models/Template";
+import type { SuggestionResolution } from "@shared/editor/lib/suggestions";
 import { useTemplateMenuActions } from "./useTemplateMenuActions";
 
 type Props = {
@@ -55,6 +60,8 @@ type Props = {
   onFindAndReplace?: () => void;
   /** Invoked when the "Rename" menu item is clicked */
   onRename?: () => void;
+  /** Invoked to accept or reject all suggestions, if the document has any */
+  onResolveSuggestions?: (resolution: SuggestionResolution) => void;
   /** Callback when a template is selected to apply its content to the document */
   onSelectTemplate?: (template: Template) => void;
 };
@@ -64,6 +71,7 @@ export function useDocumentMenuAction({
   isViewing = false,
   onFindAndReplace,
   onRename,
+  onResolveSuggestions,
   onSelectTemplate,
 }: Props) {
   const { t } = useTranslation();
@@ -90,6 +98,20 @@ export function useDocumentMenuAction({
           visible: !!onFindAndReplace && isMobile,
           perform: () => onFindAndReplace?.(),
         }),
+        createAction({
+          name: t("Accept all suggestions"),
+          section: ActiveDocumentSection,
+          icon: <CheckmarkIcon />,
+          visible: !!onResolveSuggestions,
+          perform: () => onResolveSuggestions?.("accept"),
+        }),
+        createAction({
+          name: t("Reject all suggestions"),
+          section: ActiveDocumentSection,
+          icon: <CloseIcon />,
+          visible: !!onResolveSuggestions,
+          perform: () => onResolveSuggestions?.("reject"),
+        }),
         ActionSeparator,
         editDocument,
         renameActionFactory({
@@ -111,6 +133,8 @@ export function useDocumentMenuAction({
         pinDocument,
         lockDocument,
         unlockDocument,
+        verifyDocument,
+        unverifyDocument,
         setHomeDocument,
         unsetHomeDocument,
         ActionSeparator,
@@ -137,6 +161,7 @@ export function useDocumentMenuAction({
       documentId,
       onFindAndReplace,
       onRename,
+      onResolveSuggestions,
     ]
   );
 }

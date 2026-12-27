@@ -36,9 +36,7 @@ describe("shareLoader", () => {
         collectionId: collection.id,
       });
 
-      const result = await loadPublicShare({
-        id: share.id,
-      });
+      const result = await loadPublicShare({ access: {}, id: share.id });
 
       expect(result.share?.id).toEqual(share.id);
       expect(result.collection?.id).toEqual(collection.id);
@@ -75,9 +73,7 @@ describe("shareLoader", () => {
         domain: faker.internet.domainName(),
       });
 
-      const result = await loadPublicShare({
-        id: share.id,
-      });
+      const result = await loadPublicShare({ access: {}, id: share.id });
 
       expect(result.share?.id).toEqual(share.id);
       expect(result.collection?.id).toEqual(collection.id);
@@ -123,7 +119,11 @@ describe("shareLoader", () => {
       });
 
       await expect(
-        loadPublicShare({ id: share.id, collectionId: anotherCollection.id })
+        loadPublicShare({
+          access: {},
+          id: share.id,
+          collectionId: anotherCollection.id,
+        })
       ).rejects.toThrow();
     });
   });
@@ -153,9 +153,7 @@ describe("shareLoader", () => {
         documentId: document.id,
       });
 
-      const result = await loadPublicShare({
-        id: share.id,
-      });
+      const result = await loadPublicShare({ access: {}, id: share.id });
 
       expect(result.share?.id).toEqual(share.id);
       expect(result.document?.id).toEqual(document.id);
@@ -189,9 +187,7 @@ describe("shareLoader", () => {
         documentId: document.id,
       });
 
-      const result = await loadPublicShare({
-        id: share.id,
-      });
+      const result = await loadPublicShare({ access: {}, id: share.id });
 
       expect(result.share?.id).toEqual(share.id);
       expect(result.document?.id).toEqual(document.id);
@@ -600,7 +596,11 @@ describe("shareLoader", () => {
       });
 
       await expect(
-        loadPublicShare({ id: share.id, documentId: anotherDocument.id })
+        loadPublicShare({
+          access: {},
+          id: share.id,
+          documentId: anotherDocument.id,
+        })
       ).rejects.toThrow();
     });
 
@@ -627,7 +627,11 @@ describe("shareLoader", () => {
       });
 
       await expect(
-        loadPublicShare({ id: share.id, documentId: anotherDocument.id })
+        loadPublicShare({
+          access: {},
+          id: share.id,
+          documentId: anotherDocument.id,
+        })
       ).rejects.toThrow();
     });
 
@@ -655,7 +659,11 @@ describe("shareLoader", () => {
       });
 
       await expect(
-        loadPublicShare({ id: share.id, documentId: childDocument.id })
+        loadPublicShare({
+          access: {},
+          id: share.id,
+          documentId: childDocument.id,
+        })
       ).rejects.toThrow();
     });
   });
@@ -666,7 +674,9 @@ describe("shareLoader", () => {
         expiresAt: subDays(new Date(), 1),
       });
 
-      await expect(loadPublicShare({ id: share.id })).rejects.toThrow();
+      await expect(
+        loadPublicShare({ access: {}, id: share.id })
+      ).rejects.toThrow();
     });
 
     it("should return share when expiry is in the future", async () => {
@@ -674,7 +684,7 @@ describe("shareLoader", () => {
         expiresAt: addDays(new Date(), 1),
       });
 
-      const result = await loadPublicShare({ id: share.id });
+      const result = await loadPublicShare({ access: {}, id: share.id });
       expect(result.share.id).toEqual(share.id);
     });
 
@@ -683,7 +693,9 @@ describe("shareLoader", () => {
         published: false,
       });
 
-      await expect(loadPublicShare({ id: share.id })).rejects.toThrow();
+      await expect(
+        loadPublicShare({ access: {}, id: share.id })
+      ).rejects.toThrow();
     });
 
     it("should throw error when team has disabled sharing", async () => {
@@ -694,7 +706,9 @@ describe("shareLoader", () => {
         teamId: team.id,
       });
 
-      await expect(loadPublicShare({ id: share.id })).rejects.toThrow();
+      await expect(
+        loadPublicShare({ access: {}, id: share.id })
+      ).rejects.toThrow();
     });
 
     it("should throw error when team is suspended", async () => {
@@ -705,7 +719,9 @@ describe("shareLoader", () => {
         teamId: team.id,
       });
 
-      await expect(loadPublicShare({ id: share.id })).rejects.toThrow();
+      await expect(
+        loadPublicShare({ access: {}, id: share.id })
+      ).rejects.toThrow();
     });
 
     it("should throw error when collection has disabled sharing", async () => {
@@ -717,7 +733,9 @@ describe("shareLoader", () => {
         teamId: collection.teamId,
       });
 
-      await expect(loadPublicShare({ id: share.id })).rejects.toThrow();
+      await expect(
+        loadPublicShare({ access: {}, id: share.id })
+      ).rejects.toThrow();
     });
 
     it("should throw error when collection is archived", async () => {
@@ -729,7 +747,9 @@ describe("shareLoader", () => {
         teamId: collection.teamId,
       });
 
-      await expect(loadPublicShare({ id: share.id })).rejects.toThrow();
+      await expect(
+        loadPublicShare({ access: {}, id: share.id })
+      ).rejects.toThrow();
     });
 
     it("should throw error when document is archived", async () => {
@@ -741,7 +761,9 @@ describe("shareLoader", () => {
         teamId: document.teamId,
       });
 
-      await expect(loadPublicShare({ id: share.id })).rejects.toThrow();
+      await expect(
+        loadPublicShare({ access: {}, id: share.id })
+      ).rejects.toThrow();
     });
 
     it("should throw error when share belongs to another team", async () => {
@@ -749,8 +771,124 @@ describe("shareLoader", () => {
       const share = await buildShare();
 
       await expect(
-        loadPublicShare({ id: share.id, teamId: team.id })
+        loadPublicShare({ access: {}, id: share.id, teamId: team.id })
       ).rejects.toThrow("Resource not found");
+    });
+  });
+
+  describe("password", () => {
+    it("should not load a share with a password without an unlock", async () => {
+      const share = await buildShare();
+      await share.setPassword("correct horse");
+      await share.save();
+
+      await expect(
+        loadPublicShare({ access: {}, id: share.id })
+      ).rejects.toMatchObject({ id: "share_password_required" });
+    });
+
+    it("should load a share with a valid unlock token", async () => {
+      const share = await buildShare();
+      await share.setPassword("correct horse");
+      await share.save();
+      const token = share.createUnlockToken()?.token;
+
+      const result = await loadPublicShare({
+        access: { unlockToken: () => token },
+        id: share.id,
+      });
+      expect(result.share.id).toEqual(share.id);
+      expect(result.document?.id).toEqual(share.documentId);
+    });
+
+    it("should not accept an unlock token of the previous password", async () => {
+      const share = await buildShare();
+      await share.setPassword("correct horse");
+      await share.save();
+      const token = share.createUnlockToken()?.token;
+
+      await share.setPassword("battery staple");
+      await share.save();
+
+      await expect(
+        loadPublicShare({
+          access: { unlockToken: () => token },
+          id: share.id,
+        })
+      ).rejects.toMatchObject({ id: "share_password_required" });
+    });
+
+    it("should not accept the unlock token of another share", async () => {
+      const other = await buildShare();
+      await other.setPassword("correct horse");
+      await other.save();
+      const token = other.createUnlockToken()?.token;
+
+      const share = await buildShare();
+      await share.setPassword("correct horse");
+      await share.save();
+
+      await expect(
+        loadPublicShare({
+          access: { unlockToken: () => token },
+          id: share.id,
+        })
+      ).rejects.toMatchObject({ id: "share_password_required" });
+    });
+
+    it("should load for a user that can read the shared document", async () => {
+      const user = await buildUser();
+      const document = await buildDocument({
+        userId: user.id,
+        teamId: user.teamId,
+      });
+      const share = await buildShare({
+        documentId: document.id,
+        teamId: user.teamId,
+        userId: user.id,
+      });
+      await share.setPassword("correct horse");
+      await share.save();
+
+      const result = await loadPublicShare({ access: { user }, id: share.id });
+      expect(result.share.id).toEqual(share.id);
+    });
+
+    it("should not load for a user of another team", async () => {
+      const user = await buildUser();
+      const share = await buildShare();
+      await share.setPassword("correct horse");
+      await share.save();
+
+      await expect(
+        loadPublicShare({ access: { user }, id: share.id })
+      ).rejects.toMatchObject({ id: "share_password_required" });
+    });
+
+    it("should not load for a user that cannot read the shared document", async () => {
+      const owner = await buildUser();
+      const user = await buildUser({ teamId: owner.teamId });
+      const collection = await buildCollection({
+        userId: owner.id,
+        teamId: owner.teamId,
+        permission: null,
+      });
+      const document = await buildDocument({
+        collectionId: collection.id,
+        userId: owner.id,
+        teamId: owner.teamId,
+      });
+      const share = await buildShare({
+        documentId: document.id,
+        teamId: owner.teamId,
+        userId: owner.id,
+      });
+      await share.setPassword("correct horse");
+      await share.save();
+
+      await expect(
+        loadPublicShare({ access: { user }, id: share.id })
+      ).rejects.toMatchObject({ id: "share_password_required" });
     });
   });
 });

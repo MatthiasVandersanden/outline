@@ -109,7 +109,10 @@ const presentDocument = async (
   // When the URL targets a specific heading, preview the content of that
   // section rather than the top of the document.
   const sectionSummary = anchor
-    ? DocumentHelper.getAnchorContent(document, anchor)
+    ? DocumentHelper.getAnchorContent(
+        DocumentHelper.toPublicData(document),
+        anchor
+      )
     : undefined;
 
   return {

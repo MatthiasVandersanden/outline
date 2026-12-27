@@ -38,6 +38,7 @@ export default function presentShare(share: Share, options: Options = {}) {
     title: share.title,
     iconUrl: share.iconUrl,
     expiresAt: share.expiresAt,
+    hasPassword: share.hasPassword,
     lastAccessedAt: share.lastAccessedAt || undefined,
     views: share.views || 0,
     domain: share.domain,

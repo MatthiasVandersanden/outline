@@ -185,6 +185,22 @@ describe("/s/:id", () => {
     expect(body).toContain(`# ${document.title}`);
   });
 
+  it("should leave suggestions out of the markdown of a share", async () => {
+    const document = await buildDocument({
+      text: "Agreed text{++ proposed text++}{-- removed text--}.",
+    });
+    const share = await buildShare({
+      documentId: document.id,
+      teamId: document.teamId,
+    });
+    const res = await server.get(`/s/${share.id}.md`);
+    const body = await res.text();
+    expect(res.status).toEqual(200);
+    expect(body).toContain("Agreed text removed text.");
+    expect(body).not.toContain("proposed text");
+    expect(body).not.toContain("{--");
+  });
+
   it("should return markdown when URL path ends with .md", async () => {
     const document = await buildDocument();
     const share = await buildShare({

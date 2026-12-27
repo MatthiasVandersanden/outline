@@ -3,9 +3,11 @@ import { lowerFirst } from "es-toolkit/compat";
 import pluralize from "pluralize";
 import ApiKeysStore from "./ApiKeysStore";
 import AuthStore from "./AuthStore";
+import AutomationsStore from "./AutomationsStore";
 import AuthenticationProvidersStore from "./AuthenticationProvidersStore";
 import CollectionsStore from "./CollectionsStore";
 import CommentsStore from "./CommentsStore";
+import ConnectivityStore from "./ConnectivityStore";
 import DialogsStore from "./DialogsStore";
 import DocumentPresenceStore from "./DocumentPresenceStore";
 import DocumentsStore from "./DocumentsStore";
@@ -40,10 +42,12 @@ import Store from "./base/Store";
 export default class RootStore {
   apiKeys: ApiKeysStore;
   auth: AuthStore;
+  automations: AutomationsStore;
   authenticationProviders: AuthenticationProvidersStore;
   collections: CollectionsStore;
   groupMemberships: GroupMembershipsStore;
   comments: CommentsStore;
+  connectivity: ConnectivityStore;
   dialogs: DialogsStore;
   documents: DocumentsStore;
   emojis: EmojisStore;
@@ -79,6 +83,7 @@ export default class RootStore {
     this.registerStore(AuthenticationProvidersStore);
     this.registerStore(CollectionsStore);
     this.registerStore(GroupMembershipsStore);
+    this.registerStore(AutomationsStore);
     this.registerStore(CommentsStore);
     this.registerStore(DocumentsStore);
     this.registerStore(EmojisStore);
@@ -109,6 +114,7 @@ export default class RootStore {
     // Non-models
     this.registerStore(DocumentPresenceStore, "presence");
     this.registerStore(DialogsStore, "dialogs");
+    this.registerStore(ConnectivityStore, "connectivity");
     this.registerStore(UiStore, "ui");
 
     // AuthStore must be initialized last as it makes use of the other stores.

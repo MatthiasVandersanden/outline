@@ -8,7 +8,11 @@ import {
   PropertyType,
   RollupAggregate,
 } from "@shared/types";
-import { titlePropertyId, updatedAtPropertyId } from "@shared/utils/properties";
+import {
+  createdAtPropertyId,
+  titlePropertyId,
+  updatedAtPropertyId,
+} from "@shared/utils/properties";
 import {
   CollectionValidation,
   DeprecationValidation,
@@ -33,10 +37,16 @@ const bodyContentError = {
   error: "Only one of description or data may be provided",
 };
 
+const reservedPropertyIds = new Set([
+  titlePropertyId,
+  updatedAtPropertyId,
+  createdAtPropertyId,
+]);
+
 const PropertyIdSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{1,36}$/, { message: "Must be a valid property id" })
-  .refine((id) => id !== titlePropertyId && id !== updatedAtPropertyId, {
+  .refine((id) => !reservedPropertyIds.has(id), {
     message: "This property id is reserved",
   });
 
@@ -67,6 +77,14 @@ const PropertyDefinitionSchema = z.object({
       relationId: PropertyIdSchema,
       propertyId: PropertyIdSchema.nullable(),
       aggregate: z.enum(RollupAggregate),
+    })
+    .optional(),
+  formula: z.string().max(PropertyValidation.maxFormulaLength).optional(),
+  prefix: z
+    .string()
+    .max(PropertyValidation.maxPrefixLength)
+    .regex(/^[A-Za-z0-9_-]*$/, {
+      message: "A prefix can have letters, digits, dashes and underscores",
     })
     .optional(),
 });

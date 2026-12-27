@@ -309,6 +309,8 @@ export default class DeliverWebhookTask extends BaseTask<Props> {
       case "userMemberships.update":
       case "documents.add_reaction":
       case "documents.remove_reaction":
+      case "documents.verify":
+      case "documents.unverify":
         // Ignored
         return;
       case "imports.create":
@@ -329,6 +331,9 @@ export default class DeliverWebhookTask extends BaseTask<Props> {
       case "passkeys.create":
       case "passkeys.update":
       case "passkeys.delete":
+      case "automations.create":
+      case "automations.update":
+      case "automations.delete":
         // Ignored
         return;
       default:

@@ -1,4 +1,6 @@
 import { blockStyle } from "./BlockStyles";
+import { suggestionStyle } from "./SuggestionStyles";
+import { bookmarkStyle } from "./BookmarkStyles";
 import { lighten, mix, transparentize } from "polished";
 import type { DefaultTheme } from "styled-components";
 import styled, { css, keyframes } from "styled-components";
@@ -3397,6 +3399,8 @@ const EditorContainer = styled.div<Omit<Props, "theme">>`
   ${emailStyle}
   ${textStyle}
   ${blockStyle}
+  ${suggestionStyle}
+  ${bookmarkStyle}
 `;
 
 export default EditorContainer;

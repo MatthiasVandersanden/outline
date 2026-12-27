@@ -19,11 +19,18 @@ import { ShareValidation } from "@shared/validations";
 import env from "@server/env";
 import { ValidationError } from "@server/errors";
 import type { Context } from "@server/types";
+import {
+  createShareUnlockToken,
+  hashSharePassword,
+  verifySharePassword,
+  verifyShareUnlockToken,
+} from "@server/utils/sharePassword";
 import Collection from "./Collection";
 import Document from "./Document";
 import Team from "./Team";
 import User from "./User";
 import IdModel from "./base/IdModel";
+import { SkipChangeset } from "./decorators/Changeset";
 import IsFQDN from "./validators/IsFQDN";
 import IsUrlOrRelativePath from "./validators/IsUrlOrRelativePath";
 import Length from "./validators/Length";
@@ -209,6 +216,15 @@ class Share extends IdModel<
   @Column(DataType.STRING)
   iconUrl: string | null;
 
+  /**
+   * The hash of the password that visitors must enter to view the share, if
+   * the share is protected by one. See `setPassword`.
+   */
+  @AllowNull
+  @SkipChangeset
+  @Column(DataType.STRING)
+  passwordHash: string | null;
+
   // hooks
 
   @BeforeUpdate
@@ -275,6 +291,15 @@ class Share extends IdModel<
     return !!this.expiresAt && this.expiresAt <= new Date();
   }
 
+  /**
+   * Whether visitors must enter a password to view the share.
+   *
+   * @returns true if the share is protected by a password.
+   */
+  get hasPassword() {
+    return !!this.passwordHash;
+  }
+
   get canonicalUrl() {
     if (this.domain) {
       const url = new URL(env.URL);
@@ -322,6 +347,53 @@ class Share extends IdModel<
   @ForeignKey(() => Document)
   @Column(DataType.UUID)
   documentId: string | null;
+
+  /**
+   * Sets or removes the password that visitors must enter to view the share.
+   * Visitors that entered the previous password must enter the new one. The
+   * share is not saved.
+   *
+   * @param password the password in plain text, or null to remove it.
+   */
+  async setPassword(password: string | null) {
+    this.passwordHash = password ? await hashSharePassword(password) : null;
+  }
+
+  /**
+   * Checks the password that a visitor entered.
+   *
+   * @param password the password in plain text.
+   * @returns true if the share has a password and the given one is correct.
+   */
+  async verifyPassword(password: string): Promise<boolean> {
+    return this.passwordHash
+      ? verifySharePassword(password, this.passwordHash)
+      : false;
+  }
+
+  /**
+   * Creates a token that proves a visitor entered the current password.
+   *
+   * @returns the token and its expiry, or undefined if the share has no password.
+   */
+  createUnlockToken() {
+    return this.passwordHash
+      ? createShareUnlockToken(this.id, this.passwordHash)
+      : undefined;
+  }
+
+  /**
+   * Checks a token created by `createUnlockToken`.
+   *
+   * @param token the token that the visitor holds, if any.
+   * @returns true if the share has no password, or the token unlocks it.
+   */
+  isUnlockedBy(token: string | null | undefined): boolean {
+    return (
+      !this.passwordHash ||
+      verifyShareUnlockToken(token, this.id, this.passwordHash)
+    );
+  }
 
   revoke(ctx: Context) {
     const { user } = ctx.auth;

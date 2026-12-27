@@ -18,6 +18,7 @@ import validate from "@server/middlewares/validate";
 import { Document, Share, Team, User, Group, GroupUser } from "@server/models";
 import { authorize, can } from "@server/policies";
 import { loadPublicShare } from "@server/commands/shareLoader";
+import { shareAccessFromContext } from "@server/utils/shareUnlock";
 import presentUnfurl from "@server/presenters/unfurl";
 import type { Context, Unfurl } from "@server/types";
 import { CacheHelper, type CacheResult } from "@server/utils/CacheHelper";
@@ -28,10 +29,15 @@ import {
   checkEmbeddability,
   type EmbedCheckResult,
 } from "@server/utils/embeds";
+import {
+  emptyLinkMetadata,
+  fetchLinkMetadata,
+} from "@server/utils/linkMetadata";
 import { getTeamFromContext } from "@server/utils/passport";
 import * as T from "./schema";
 import { MAX_AVATAR_DISPLAY } from "@shared/constants";
-import { Day, Minute } from "@shared/utils/time";
+import { Day, Hour, Minute } from "@shared/utils/time";
+import { bookmarkUrl, type BookmarkMetadata } from "@shared/utils/bookmark";
 
 const router = new Router();
 const plugins = PluginManager.getHooks(Hook.UnfurlProvider);
@@ -68,6 +74,7 @@ router.post(
           id: shareId,
           documentId: previewDocumentId,
           teamId,
+          access: shareAccessFromContext(ctx),
         });
 
         if (!document) {
@@ -265,6 +272,42 @@ router.post(
     ctx.body = result
       ? { embeddable: result.embeddable, reason: result.reason }
       : { embeddable: false, reason: "error" };
+  }
+);
+
+router.post(
+  "urls.metadata",
+  rateLimiter(RateLimiterStrategy.OneHundredPerHour),
+  auth(),
+  validate(T.UrlsMetadataSchema),
+  async (ctx: Context<T.UrlsMetadataReq>) => {
+    const { user } = ctx.auth;
+    const url = bookmarkUrl(ctx.input.body.url);
+
+    // Guests do not make the server request other sites, and pages of this
+    // installation are not requested from itself.
+    if (
+      !url ||
+      user.isGuest ||
+      isInternalUrl(url) ||
+      user.team.isTeamUrl(url)
+    ) {
+      ctx.body = { data: emptyLinkMetadata };
+      return;
+    }
+
+    const metadata = await CacheHelper.getDataOrSet<BookmarkMetadata>(
+      RedisPrefixHelper.getLinkMetadataKey(url),
+      async (): Promise<CacheResult<BookmarkMetadata>> => {
+        const data = await fetchLinkMetadata(url);
+
+        // A page that could not be read is tried again sooner.
+        return { data, expiry: data.title ? Day.seconds : Hour.seconds };
+      },
+      Day.seconds
+    );
+
+    ctx.body = { data: metadata ?? emptyLinkMetadata };
   }
 );
 

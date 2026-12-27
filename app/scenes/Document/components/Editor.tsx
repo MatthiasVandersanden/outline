@@ -202,6 +202,7 @@ function DocumentEditor(props: Props) {
     setEditor,
     setEditorInitialized,
     updateState: updateDocState,
+    isSuggesting,
   } = useDocumentContext();
   const handleRefChanged = React.useCallback(setEditor, [setEditor]);
   const mergedRef = useMergeRefs([ref, editorRef, handleRefChanged]);
@@ -308,6 +309,7 @@ function DocumentEditor(props: Props) {
           placeholder={t("Type '/' to insert, or start writing…")}
           scrollTo={decodeURIComponentSafe(location.hash)}
           readOnly={readOnly}
+          suggesting={isSuggesting}
           userId={user?.id}
           focusedCommentId={focusedComment?.id}
           onClickCommentMark={

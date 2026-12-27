@@ -129,6 +129,26 @@ export const PropertyValidation = {
 
   /** The maximum number of views of a database block */
   maxViews: 20,
+
+  /** The maximum length of the expression of a formula property */
+  maxFormulaLength: 500,
+
+  /** The maximum length of the prefix of a unique ID property */
+  maxPrefixLength: 12,
+};
+
+export const AutomationValidation = {
+  /** The maximum number of automations of a collection */
+  maxPerCollection: 20,
+
+  /** The maximum length of the name of an automation */
+  maxNameLength: 100,
+
+  /** The maximum number of actions of an automation */
+  maxActions: 5,
+
+  /** The maximum length of the title of a document that an action creates */
+  maxTitleLength: 100,
 };
 
 export const GroupValidation = {
@@ -184,6 +204,12 @@ export const ShareValidation = {
 
   /** The maximum length of the share iconUrl */
   maxIconUrlLength: 4096,
+
+  /** The minimum length of the password of a share */
+  minPasswordLength: 6,
+
+  /** The maximum length of the password of a share */
+  maxPasswordLength: 128,
 };
 
 export const RevisionValidation = {

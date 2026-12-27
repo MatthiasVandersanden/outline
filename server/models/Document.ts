@@ -44,7 +44,7 @@ import {
   IsFloat,
 } from "sequelize-typescript";
 import isUUID from "validator/lib/isUUID";
-import { DocumentPermission } from "@shared/types";
+import { DocumentPermission, PropertyType } from "@shared/types";
 import type {
   DocumentPreference,
   DocumentPreferences,
@@ -401,6 +401,21 @@ class Document extends ArchivableModel<
   @Column(DataType.DATE)
   lockedAt: Date | null;
 
+  /** When the document was last marked as verified, if it is. */
+  @AllowNull
+  @Column(DataType.DATE)
+  verifiedAt: Date | null;
+
+  /** When the verification stops being valid. Null means it does not expire. */
+  @AllowNull
+  @Column(DataType.DATE)
+  verificationExpiresAt: Date | null;
+
+  /** When the verifier was told that the verification expired. */
+  @AllowNull
+  @Column(DataType.DATE)
+  verificationExpiryNotifiedAt: Date | null;
+
   /** The tags of the document, see `normalizeTags`. */
   @Default([])
   @Column(DataType.ARRAY(DataType.STRING))
@@ -650,6 +665,28 @@ class Document extends ArchivableModel<
     }
   }
 
+  @BeforeSave
+  static async assignUniqueIdsOnPublish(
+    model: Document,
+    { transaction }: SaveOptions<InferAttributes<Document>>
+  ) {
+    if (
+      !model.isNewRecord &&
+      !model.changed("collectionId") &&
+      !model.changed("publishedAt")
+    ) {
+      return;
+    }
+
+    // A document never brings numbers along: not those of the document that
+    // it was duplicated from, and not values that it had under the same
+    // property id in another collection.
+    await model.assignUniqueIds({
+      transaction,
+      replace: model.isNewRecord || model.changed("collectionId"),
+    });
+  }
+
   @AfterCreate
   static async addDocumentToCollectionStructure(model: Document) {
     if (model.archivedAt || !model.publishedAt || !model.collectionId) {
@@ -865,6 +902,15 @@ class Document extends ArchivableModel<
   @AllowNull
   @Column(DataType.UUID)
   lockedById: string | null;
+
+  @BelongsTo(() => User, "verifiedById")
+  verifiedBy: User | null;
+
+  /** The user that verified the document, who owns keeping it up to date. */
+  @ForeignKey(() => User)
+  @AllowNull
+  @Column(DataType.UUID)
+  verifiedById: string | null;
 
   @ForeignKey(() => Template)
   @Column(DataType.UUID)
@@ -1172,6 +1218,19 @@ class Document extends ArchivableModel<
    */
   get isLocked(): boolean {
     return !!this.lockedAt;
+  }
+
+  /**
+   * Whether the document is marked as verified and the verification has not
+   * expired.
+   *
+   * @returns boolean
+   */
+  get isVerified(): boolean {
+    return (
+      !!this.verifiedAt &&
+      (!this.verificationExpiresAt || this.verificationExpiresAt > new Date())
+    );
   }
 
   /**
@@ -1487,6 +1546,54 @@ class Document extends ArchivableModel<
         await membership.save(toHookContext(ctx));
       }
     }
+  };
+
+  /**
+   * Give the document a number for each unique ID property of its collection
+   * that it has no number for. Only published documents that are not
+   * templates get numbers. The caller saves the document.
+   *
+   * @param options.transaction the transaction to run in, if any.
+   * @param options.replace whether to replace the numbers that the document
+   * already has, or the ids of the properties to replace the numbers of.
+   * @returns whether a number was assigned.
+   */
+  assignUniqueIds = async ({
+    transaction,
+    replace = false,
+  }: {
+    transaction?: Transaction | null;
+    replace?: boolean | string[];
+  } = {}): Promise<boolean> => {
+    if (!this.collectionId || !this.publishedAt || this.template) {
+      return false;
+    }
+
+    const collection = await Collection.findByPk(this.collectionId, {
+      attributes: ["id", "propertyDefinitions"],
+      transaction,
+    });
+    const missing = (collection?.propertyDefinitions ?? []).filter(
+      (definition) =>
+        definition.type === PropertyType.UniqueId &&
+        (replace === true ||
+          (Array.isArray(replace) && replace.includes(definition.id)) ||
+          typeof this.properties?.[definition.id] !== "number")
+    );
+    if (!missing.length) {
+      return false;
+    }
+
+    const properties = { ...this.properties };
+    for (const definition of missing) {
+      properties[definition.id] = await Collection.nextPropertyNumber(
+        this.collectionId,
+        definition.id,
+        transaction
+      );
+    }
+    this.properties = properties;
+    return true;
   };
 
   publish = async (
@@ -1808,7 +1915,11 @@ class Document extends ArchivableModel<
       return this.summary;
     }
 
-    const plainText = DocumentHelper.toPlainText(this);
+    // A summary is shown outside the document, also to readers of a public
+    // share, so it holds the agreed text only.
+    const plainText = DocumentHelper.toPlainText(
+      DocumentHelper.toPublicData(this)
+    );
     const lines = compact(plainText.split("\n"));
     const notEmpty = lines.length >= 1;
 

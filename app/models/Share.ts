@@ -1,7 +1,8 @@
 import { isPast } from "date-fns";
-import { computed, observable } from "mobx";
+import { computed, observable, runInAction } from "mobx";
 import type { NavigationNode, PublicTeam } from "@shared/types";
 import type SharesStore from "~/stores/SharesStore";
+import { client } from "~/utils/ApiClient";
 import Collection from "./Collection";
 import Document from "./Document";
 import User from "./User";
@@ -104,6 +105,10 @@ class Share extends Model implements Searchable {
   @observable
   expiresAt: string | null;
 
+  /** Whether visitors must enter a password to view the share. */
+  @observable
+  hasPassword = false;
+
   @observable
   views: number;
 
@@ -153,6 +158,23 @@ class Share extends Model implements Searchable {
   get tree(): NavigationNode | undefined {
     return this.sharedCache?.sharedTree ?? undefined;
   }
+
+  /**
+   * Set, change or remove the password that visitors must enter to view the
+   * share. The password is sent once and is never read back.
+   *
+   * @param password the new password, or null to remove the password.
+   * @returns A promise that resolves when the change is saved.
+   */
+  setPassword = async (password: string | null) => {
+    const res = await client.post("/shares.update", {
+      id: this.id,
+      password,
+    });
+    runInAction(() => {
+      this.hasPassword = !!res.data.hasPassword;
+    });
+  };
 }
 
 export default Share;

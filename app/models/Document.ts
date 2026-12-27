@@ -49,6 +49,16 @@ type SaveOptions = JSONObject & {
   autosave?: boolean;
 };
 
+/** Whether a document is marked as verified. */
+export enum VerificationState {
+  /** The document is not verified. */
+  None = "none",
+  /** The document is verified and the verification is valid. */
+  Verified = "verified",
+  /** The document was verified, but the verification has expired. */
+  Expired = "expired",
+}
+
 export default class Document extends ArchivableModel implements Searchable {
   static modelName = "Document";
 
@@ -202,6 +212,30 @@ export default class Document extends ArchivableModel implements Searchable {
    */
   @observable
   lockedAt: string | null = null;
+
+  /**
+   * When the document was last marked as verified, if it is.
+   */
+  @observable
+  verifiedAt: string | null = null;
+
+  /**
+   * When the verification stops being valid. Null means it does not expire.
+   */
+  @observable
+  verificationExpiresAt: string | null = null;
+
+  /**
+   * The id of the user that verified the document.
+   */
+  @observable
+  verifiedById: string | undefined;
+
+  /**
+   * The user that verified the document, who owns keeping it up to date.
+   */
+  @Relation(() => User)
+  verifiedBy: User | undefined;
 
   /**
    * The values of the properties that the collection of the document
@@ -465,6 +499,22 @@ export default class Document extends ArchivableModel implements Searchable {
   @computed
   get isLocked(): boolean {
     return !!this.lockedAt;
+  }
+
+  /**
+   * Whether the document is verified, was verified but the verification has
+   * expired, or is not verified. The state is read when it is computed, so it
+   * changes at the next update of the document after the expiry.
+   */
+  @computed
+  get verificationState(): VerificationState {
+    if (!this.verifiedAt) {
+      return VerificationState.None;
+    }
+    return this.verificationExpiresAt &&
+      new Date(this.verificationExpiresAt) <= new Date()
+      ? VerificationState.Expired
+      : VerificationState.Verified;
   }
 
   @computed
@@ -748,6 +798,40 @@ export default class Document extends ArchivableModel implements Searchable {
     });
     runInAction(() => {
       this.lockedAt = res.data.lockedAt;
+    });
+  };
+
+  /**
+   * Mark the document as verified by the current user.
+   *
+   * @param expiresAt when the verification expires, null for no expiry.
+   * @returns A promise that resolves when the change is saved.
+   */
+  @action
+  verify = async (expiresAt: Date | null) => {
+    const res = await client.post("/documents.verify", {
+      id: this.id,
+      expiresAt: expiresAt ? expiresAt.toISOString() : null,
+    });
+    runInAction(() => {
+      this.verifiedAt = res.data.verifiedAt;
+      this.verificationExpiresAt = res.data.verificationExpiresAt;
+      this.verifiedBy = res.data.verifiedBy ?? undefined;
+    });
+  };
+
+  /**
+   * Remove the verification of the document.
+   *
+   * @returns A promise that resolves when the change is saved.
+   */
+  @action
+  unverify = async () => {
+    const res = await client.post("/documents.unverify", { id: this.id });
+    runInAction(() => {
+      this.verifiedAt = res.data.verifiedAt;
+      this.verificationExpiresAt = res.data.verificationExpiresAt;
+      this.verifiedBy = res.data.verifiedBy ?? undefined;
     });
   };
 

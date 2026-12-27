@@ -111,6 +111,15 @@ export function PaymentRequiredError(message = "Payment required") {
   });
 }
 
+export function SharePasswordRequiredError(
+  message = "A password is required to view this share"
+) {
+  return httpErrors(403, message, {
+    id: "share_password_required",
+    isReportable: false,
+  });
+}
+
 export function NotFoundError(message = "Resource not found") {
   return httpErrors(404, message, {
     id: "not_found",

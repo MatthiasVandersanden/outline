@@ -10,6 +10,20 @@ export enum PropertyType {
   User = "user",
   Relation = "relation",
   Rollup = "rollup",
+  /** A value calculated from the other properties of the document. */
+  Formula = "formula",
+  /** A number that the server assigns once, in order of creation. */
+  UniqueId = "uniqueId",
+  /** A place, as coordinates with an optional name. */
+  Location = "location",
+  /** The user that created the document. */
+  CreatedBy = "createdBy",
+  /** The user that last updated the document. */
+  UpdatedBy = "updatedBy",
+  /** When the document was created. */
+  CreatedAt = "createdAt",
+  /** When the document was last updated. */
+  UpdatedAt = "updatedAt",
 }
 
 /** How a rollup property combines the values of the related documents. */
@@ -55,12 +69,17 @@ export interface PropertyDefinition {
   options?: PropertyOption[];
   /** The configuration of a rollup property. */
   rollup?: RollupConfig;
+  /** The expression of a formula property. */
+  formula?: string;
+  /** The text shown before the number of a unique ID property. */
+  prefix?: string;
 }
 
 /**
  * The value of a property on a document. Text, URL, date (YYYY-MM-DD), select
- * (option id) and user (user id) are strings. Multi-select (option ids) and
- * relation (document ids) are arrays of strings.
+ * (option id), user (user id) and location (`lat,lng` followed by an optional
+ * name) are strings. Multi-select (option ids) and relation (document ids)
+ * are arrays of strings. A unique ID is a number.
  */
 export type PropertyValue = string | number | boolean | string[] | null;
 
@@ -73,6 +92,36 @@ export enum DatabaseViewType {
   List = "list",
   Gallery = "gallery",
   Form = "form",
+  Board = "board",
+  Calendar = "calendar",
+  Timeline = "timeline",
+  Chart = "chart",
+  Feed = "feed",
+  Map = "map",
+}
+
+/** The shapes that a chart view can draw. */
+export enum ChartType {
+  Bar = "bar",
+  Line = "line",
+  Donut = "donut",
+}
+
+/** How a chart view turns the rows of a group into one number. */
+export enum ChartAggregate {
+  Count = "count",
+  Sum = "sum",
+  Average = "average",
+}
+
+/** The configuration of a chart view. */
+export interface ChartConfig {
+  /** The shape of the chart. */
+  type: ChartType;
+  /** How the rows of each group become a number. */
+  aggregate: ChartAggregate;
+  /** The id of the number property to sum or average, if any. */
+  valueProperty?: string;
 }
 
 /** The comparisons that a database view can filter with. */
@@ -123,6 +172,28 @@ export interface DatabaseView {
   sorts: ViewSort[];
   /** The ids of the properties that the view does not show. */
   hidden: string[];
+  /**
+   * The id of the property that the rows are grouped by. It gives the columns
+   * of a board and the categories of a chart.
+   */
+  groupBy?: string;
+  /** The id of the property that splits each group again. */
+  subGroupBy?: string;
+  /**
+   * The id of the date property that places rows on a calendar, or that
+   * starts their bars on a timeline.
+   */
+  dateProperty?: string;
+  /** The id of the date property that ends the bars on a timeline. */
+  endDateProperty?: string;
+  /** The id of the location property that places rows on a map. */
+  locationProperty?: string;
+  /** The configuration of a chart view. */
+  chart?: ChartConfig;
+  /** Whether rows show the documents nested in them. */
+  showSubItems?: boolean;
+  /** The id of the template that new rows are created from. */
+  templateId?: string;
 }
 
 /** A document as a row of a database view. */
@@ -133,6 +204,8 @@ export interface DatabaseRow {
   title: string;
   /** When the document was last updated, as an ISO date. */
   updatedAt: string;
+  /** When the document was created, as an ISO date. */
+  createdAt: string;
   /** The property values of the document. */
   properties: PropertyValues;
 }

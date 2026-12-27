@@ -114,6 +114,15 @@ export default class AuthStore extends Store<Team> {
         : this.logout({ savePath: true, revokeToken: false, clearCache: false })
     );
 
+    // Scope the offline cache to the signed-in user, and stop using it when
+    // there is none.
+    autorun(() =>
+      this.rootStore.connectivity.setSession(
+        this.currentTeamId,
+        this.currentUserId
+      )
+    );
+
     void this.fetchAuth();
 
     // persists this entire store to localstorage whenever any keys are changed
@@ -437,6 +446,10 @@ export default class AuthStore extends Store<Team> {
       // logout URL (including the id_token_hint) for the OIDC provider.
       this.logoutRedirectUri = "/auth/oidc.logout";
     }
+
+    // Cached API responses are removed however the session ended, so that
+    // they are never left behind for the next user of the browser.
+    await this.rootStore.connectivity.clearCache();
 
     if (clearCache) {
       // clear IndexedDB databases used for document caching

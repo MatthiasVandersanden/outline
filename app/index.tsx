@@ -23,6 +23,7 @@ import Desktop from "./components/DesktopEventHandler";
 import PageScroll from "./components/PageScroll";
 import Routes, { preloadShared } from "./routes";
 import Logger from "./utils/Logger";
+import { warmOfflineCaches } from "./utils/offline/warmCaches";
 import { PluginManager } from "./utils/PluginManager";
 import history from "./utils/history";
 import { initSentry } from "./utils/sentry";
@@ -130,6 +131,7 @@ if (
             "[ServiceWorker] Registered.",
             registration
           );
+          void warmOfflineCaches();
         })
         .catch((registrationError) => {
           Logger.debug(

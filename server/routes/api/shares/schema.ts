@@ -75,10 +75,26 @@ export const SharesUpdateSchema = BaseSchema.extend({
         error: "must contain only alphanumeric and dashes",
       })
       .nullish(),
+    /** The password that visitors must enter, or null to remove it */
+    password: z
+      .string()
+      .min(ShareValidation.minPasswordLength)
+      .max(ShareValidation.maxPasswordLength)
+      .nullable()
+      .optional(),
   }),
 });
 
 export type SharesUpdateReq = z.infer<typeof SharesUpdateSchema>;
+
+export const SharesUnlockSchema = BaseSchema.extend({
+  body: z.object({
+    id: zodShareIdType(),
+    password: z.string().min(1).max(ShareValidation.maxPasswordLength),
+  }),
+});
+
+export type SharesUnlockReq = z.infer<typeof SharesUnlockSchema>;
 
 export const SharesCreateSchema = BaseSchema.extend({
   body: z

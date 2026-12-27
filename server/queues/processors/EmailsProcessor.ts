@@ -11,6 +11,7 @@ import CollectionOwnerAddedEmail from "@server/emails/templates/CollectionOwnerA
 import DocumentOwnerAddedEmail from "@server/emails/templates/DocumentOwnerAddedEmail";
 import DocumentPublishedOrUpdatedEmail from "@server/emails/templates/DocumentPublishedOrUpdatedEmail";
 import DocumentSharedEmail from "@server/emails/templates/DocumentSharedEmail";
+import DocumentVerificationExpiredEmail from "@server/emails/templates/DocumentVerificationExpiredEmail";
 import ExportFailureEmail from "@server/emails/templates/ExportFailureEmail";
 import ExportSuccessEmail from "@server/emails/templates/ExportSuccessEmail";
 import { FileOperation, Notification } from "@server/models";
@@ -86,6 +87,22 @@ export default class EmailsProcessor extends BaseProcessor {
             documentId: notification.documentId,
             teamUrl: notification.team.url,
             actorName: notification.actor.name,
+          },
+          { notificationId }
+        ).schedule({
+          delay: Minute.ms,
+        });
+        return;
+      }
+
+      case NotificationEventType.VerificationExpired: {
+        await new DocumentVerificationExpiredEmail(
+          {
+            to: notification.user.email,
+            language: notification.user.language,
+            userId: notification.userId,
+            documentId: notification.documentId,
+            teamUrl: notification.team.url,
           },
           { notificationId }
         ).schedule({

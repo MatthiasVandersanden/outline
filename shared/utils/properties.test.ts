@@ -146,15 +146,23 @@ describe("applyView", () => {
       id: "1",
       title: "Beta",
       updatedAt: "2026-01-02",
+      createdAt: "2026-01-02",
       properties: { status: "done", score: 2 },
     },
     {
       id: "2",
       title: "alpha",
       updatedAt: "2026-01-03",
+      createdAt: "2026-01-03",
       properties: { status: "todo", score: 10 },
     },
-    { id: "3", title: "Gamma", updatedAt: "2026-01-01", properties: {} },
+    {
+      id: "3",
+      title: "Gamma",
+      updatedAt: "2026-01-01",
+      createdAt: "2026-01-01",
+      properties: {},
+    },
   ];
   const definitions = [status, score];
 

@@ -58,6 +58,29 @@ export class ProsemirrorDataHelper {
       .find(Boolean);
   }
 
+  /**
+   * Returns the start of the text of the document on one line, for a preview
+   * that is longer than the first line.
+   *
+   * @param data the ProsemirrorData to read.
+   * @param maxLength the most characters to return.
+   * @returns the text, cut at `maxLength` with an ellipsis, or an empty string.
+   */
+  static getExcerpt(data: ProsemirrorData, maxLength: number): string {
+    let excerpt = "";
+    for (const line of ProsemirrorDataHelper.toLines(data)) {
+      const text = line.trim();
+      if (!text) {
+        continue;
+      }
+      excerpt += excerpt ? ` ${text}` : text;
+      if (excerpt.length > maxLength) {
+        return `${excerpt.slice(0, maxLength).trimEnd()}…`;
+      }
+    }
+    return excerpt;
+  }
+
   private static toLines(node: ProsemirrorData): string[] {
     if (node.type === "text") {
       return [node.text ?? ""];

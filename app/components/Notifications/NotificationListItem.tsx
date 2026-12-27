@@ -45,6 +45,8 @@ function NotificationListItem({ notification, onNavigate }: Props) {
     notification.accessRequestStatus === "pending";
 
   const isExport = notification.event === NotificationEventType.ExportCompleted;
+  const isVerificationExpired =
+    notification.event === NotificationEventType.VerificationExpired;
   const { fileOperation, downloadUrl } = notification;
 
   const handleClick: React.MouseEventHandler<HTMLAnchorElement> = (event) => {
@@ -85,11 +87,13 @@ function NotificationListItem({ notification, onNavigate }: Props) {
         <Container gap={8} $unread={!notification.viewedAt}>
           {isExport ? (
             <ExportIcon state={fileOperation?.state} />
+          ) : isVerificationExpired ? (
+            <VerificationExpiredIcon />
           ) : (
             <StyledAvatar model={notification.actor} />
           )}
           <Flex column>
-            {isExport ? (
+            {isExport || isVerificationExpired ? (
               <Text as="div" size="small">
                 <Text weight="bold">{notification.subject(t)}</Text>{" "}
                 {notification.eventText(t)}
@@ -152,6 +156,19 @@ function ExportIcon({ state }: { state?: FileOperationState }) {
   return (
     <IconWrapper>
       <ArchiveIcon color={theme.textTertiary} />
+    </IconWrapper>
+  );
+}
+
+/**
+ * The icon of a notification that the verification of a document expired.
+ */
+function VerificationExpiredIcon() {
+  const theme = useTheme();
+
+  return (
+    <IconWrapper>
+      <WarningIcon color={theme.textSecondary} />
     </IconWrapper>
   );
 }

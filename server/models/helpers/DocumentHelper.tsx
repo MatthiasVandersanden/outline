@@ -9,6 +9,7 @@ import {
   type ExtendedChange,
 } from "@shared/editor/lib/ChangesetHelper";
 import { HeadingSlugger } from "@shared/editor/lib/headingToSlug";
+import { removeSuggestions } from "@shared/editor/lib/suggestions";
 import textBetween from "@shared/editor/lib/textBetween";
 import { withTrailingNode } from "@shared/editor/lib/trailingNode";
 import type { NavigationNode, ProsemirrorData } from "@shared/types";
@@ -219,6 +220,8 @@ export class DocumentHelper {
       signedUrls?: number;
       /** Marks to remove from the document */
       removeMarks?: string[];
+      /** Whether suggested changes that were not accepted are left out */
+      removeSuggestions?: boolean;
       /** The base path to use for internal links (will replace /doc/) */
       internalUrlBase?: string;
     }
@@ -230,6 +233,7 @@ export class DocumentHelper {
       // Optimized path for documents with content available and no transformation required.
       if (
         !options?.removeMarks &&
+        !options?.removeSuggestions &&
         !options?.signedUrls &&
         !options?.internalUrlBase
       ) {
@@ -265,8 +269,28 @@ export class DocumentHelper {
     if (options?.removeMarks) {
       data = ProsemirrorHelper.removeMarks(data, options.removeMarks);
     }
+    if (options?.removeSuggestions) {
+      data = removeSuggestions(data);
+    }
 
     return data;
+  }
+
+  /**
+   * Returns the content as readers outside the workspace may see it: without
+   * suggestions, as if all were rejected, and without comment marks.
+   *
+   * @param document The document, revision, collection or prosemirror data.
+   * @returns The content in JSON form.
+   */
+  static toPublicData(
+    document: Document | Revision | Collection | ProsemirrorData
+  ): ProsemirrorData {
+    return removeSuggestions(
+      ProsemirrorHelper.removeMarks(DocumentHelper.toProsemirror(document), [
+        "comment",
+      ])
+    );
   }
 
   /**
@@ -413,9 +437,16 @@ export class DocumentHelper {
        * (default: false)
        */
       commonMark?: boolean;
+      /**
+       * Whether the Markdown is for readers outside the workspace, in which
+       * case suggestions and comment marks are left out (default: false)
+       */
+      isPublic?: boolean;
     }
   ) {
-    let node = DocumentHelper.toProsemirror(document);
+    let node = options?.isPublic
+      ? Node.fromJSON(schema, DocumentHelper.toPublicData(document))
+      : DocumentHelper.toProsemirror(document);
 
     if (options?.signedUrls && options?.teamId) {
       const data = await ProsemirrorHelper.signAttachmentUrls(
@@ -588,12 +619,7 @@ export class DocumentHelper {
    * @returns The title and content as a HTML string.
    */
   static async toStaticHTML(model: Document | Collection) {
-    const node = Node.fromJSON(
-      schema,
-      ProsemirrorHelper.removeMarks(DocumentHelper.toProsemirror(model), [
-        "comment",
-      ])
-    );
+    const node = Node.fromJSON(schema, DocumentHelper.toPublicData(model));
     return ProsemirrorHelper.toStaticHTML(node, {
       title: model instanceof Collection ? model.name : model.title,
       headingPrefix:

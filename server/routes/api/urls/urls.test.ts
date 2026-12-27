@@ -9,11 +9,14 @@ import {
   buildAttachment,
   buildCollection,
   buildDocument,
+  buildGuestUser,
   buildShare,
   buildTeam,
   buildUser,
 } from "@server/test/factories";
 import { getTestServer } from "@server/test/support";
+import type * as LinkMetadata from "@server/utils/linkMetadata";
+import { fetchLinkMetadata } from "@server/utils/linkMetadata";
 
 const resolveCname = vi.hoisted(
   () =>
@@ -42,6 +45,11 @@ vi.mock("dns", () => ({
     resolveCname,
   },
   resolveCname,
+}));
+
+vi.mock("@server/utils/linkMetadata", async (importOriginal) => ({
+  ...(await importOriginal<typeof LinkMetadata>()),
+  fetchLinkMetadata: vi.fn(),
 }));
 
 const server = getTestServer();
@@ -629,5 +637,78 @@ describe("#urls.validateCustomDomain", () => {
       },
     });
     expect(res.status).toEqual(400);
+  });
+});
+
+describe("#urls.metadata", () => {
+  const metadata = {
+    title: "Example",
+    description: "An example page",
+    image: "https://example.com/image.png",
+    favicon: "https://example.com/favicon.ico",
+  };
+  const empty = { title: null, description: null, image: null, favicon: null };
+
+  beforeEach(() => {
+    vi.mocked(fetchLinkMetadata).mockReset();
+    vi.mocked(fetchLinkMetadata).mockResolvedValue(metadata);
+  });
+
+  it("should require authentication", async () => {
+    const res = await server.post("/api/urls.metadata", {
+      body: { url: "https://example.com" },
+    });
+    expect(res.status).toEqual(401);
+  });
+
+  it("should fail for a url that is not http or https", async () => {
+    const user = await buildUser();
+    for (const url of ["javascript:alert(1)", "file:///etc/passwd", "/doc/a"]) {
+      const res = await server.post("/api/urls.metadata", user, {
+        body: { url },
+      });
+      expect(res.status).toEqual(400);
+    }
+    expect(fetchLinkMetadata).not.toHaveBeenCalled();
+  });
+
+  it("should return the metadata of the page and cache it", async () => {
+    const user = await buildUser();
+    const url = `https://example.com/${randomString(12)}`;
+
+    const res = await server.post("/api/urls.metadata", user, {
+      body: { url },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data).toEqual(metadata);
+
+    const again = await server.post("/api/urls.metadata", user, {
+      body: { url },
+    });
+    expect((await again.json()).data).toEqual(metadata);
+    expect(fetchLinkMetadata).toHaveBeenCalledTimes(1);
+  });
+
+  it("should not request the page for a guest", async () => {
+    const user = await buildGuestUser();
+    const res = await server.post("/api/urls.metadata", user, {
+      body: { url: `https://example.com/${randomString(12)}` },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data).toEqual(empty);
+    expect(fetchLinkMetadata).not.toHaveBeenCalled();
+  });
+
+  it("should not request a page of this installation", async () => {
+    const user = await buildUser();
+    const res = await server.post("/api/urls.metadata", user, {
+      body: { url: `${env.URL}/doc/${randomString(12)}` },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data).toEqual(empty);
+    expect(fetchLinkMetadata).not.toHaveBeenCalled();
   });
 });

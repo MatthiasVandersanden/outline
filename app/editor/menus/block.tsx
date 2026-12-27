@@ -25,6 +25,8 @@ import {
   DatabaseIcon,
   HashtagIcon,
   SubscribeIcon,
+  BookmarkedIcon,
+  LightningIcon,
 } from "outline-icons";
 import * as React from "react";
 import styled from "styled-components";
@@ -260,10 +262,23 @@ export default function blockMenuItems(
       keywords: "database table view gallery list form properties",
     },
     {
+      name: "bookmark",
+      title: t("Bookmark"),
+      icon: <BookmarkedIcon />,
+      keywords: "bookmark link preview card web url",
+      placeholder: t("Paste a link…"),
+    },
+    {
       name: "synced_block",
       title: t("Synced block"),
       icon: <SubscribeIcon />,
       keywords: "synced sync transclude include reuse embed document",
+    },
+    {
+      name: "button",
+      title: t("Button"),
+      icon: <LightningIcon />,
+      keywords: "button action template automate create row property",
     },
     {
       name: "tabs",

@@ -26,6 +26,7 @@ import {
 import { DocumentContextProvider } from "./DocumentContext";
 import Fade from "./Fade";
 import NotificationBadge from "./NotificationBadge";
+import { OfflineIndicator } from "./OfflineIndicator";
 import { PortalContext } from "./Portal";
 import CommandBar from "./CommandBar";
 import Presentation from "./Presentation";
@@ -120,6 +121,7 @@ const AuthenticatedLayout: React.FC<Props> = ({ children }: Props) => {
               <CommandBar />
               <Presentation />
               <NotificationBadge />
+              <OfflineIndicator />
             </Layout>
           </DragAndDropProvider>
         </PortalContext.Provider>

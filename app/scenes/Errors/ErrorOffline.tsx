@@ -10,7 +10,9 @@ const ErrorOffline = () => {
     <CenteredContent>
       <PageTitle title={t("Offline")} />
       <Heading>{t("Offline")}</Heading>
-      <Empty>{t("We were unable to load the document while offline.")}</Empty>
+      <Empty>
+        {t("This document is not available while you are offline.")}
+      </Empty>
     </CenteredContent>
   );
 };

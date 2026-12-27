@@ -31,6 +31,8 @@ import usePolicy from "~/hooks/usePolicy";
 import useStores from "~/hooks/useStores";
 import DocumentMenu from "~/menus/DocumentMenu";
 import NewChildDocumentMenu from "~/menus/NewChildDocumentMenu";
+import type { SuggestionResolution } from "@shared/editor/lib/suggestions";
+import { SuggestionModeMenu } from "~/menus/SuggestionModeMenu";
 import TableOfContentsMenu from "~/menus/TableOfContentsMenu";
 import TemplatesMenu from "~/menus/TemplatesMenu";
 import type Document from "~/models/Document";
@@ -86,7 +88,7 @@ function DocumentHeader({
     );
   }, [isEditingFocus]);
 
-  const { hasHeadings, editor } = useDocumentContext();
+  const { hasHeadings, hasSuggestions, editor } = useDocumentContext();
   const sidebarContext = useLocationSidebarContext();
   const [measureRef, size] = useMeasure();
   const isMobile = isMobileMedia || (size.width > 0 && size.width < 700);
@@ -110,6 +112,26 @@ function DocumentHeader({
 
   const can = usePolicy(document);
   const { isDeleted } = document;
+
+  // Suggestions are made where the document can be edited.
+  const canSuggest =
+    can.update &&
+    !isRevision &&
+    !isDeleted &&
+    !document.isLocked &&
+    !document.isArchived &&
+    (isEditing || !user?.separateEditMode);
+
+  const handleResolveSuggestions = useCallback(
+    (resolution: SuggestionResolution) => {
+      if (resolution === "accept") {
+        editor?.commands.acceptAllSuggestions();
+      } else {
+        editor?.commands.rejectAllSuggestions();
+      }
+    },
+    [editor]
+  );
   const canToggleEmbeds = team?.documentEmbeds;
   const showContents = ui.tocVisible === true;
 
@@ -214,6 +236,11 @@ function DocumentHeader({
               />
             </Action>
           )}
+          {canSuggest && (
+            <Action>
+              <SuggestionModeMenu isCompact={isCompact || isMobile} />
+            </Action>
+          )}
           {!isEditing && !isRevision && can.update && (
             <Action>
               <ShareButton document={document} />
@@ -295,6 +322,11 @@ function DocumentHeader({
               neutral
               onSelectTemplate={onSelectTemplate}
               onFindAndReplace={editor?.commands.openFindAndReplace}
+              onResolveSuggestions={
+                canSuggest && hasSuggestions
+                  ? handleResolveSuggestions
+                  : undefined
+              }
               showToggleEmbeds={canToggleEmbeds}
               showDisplayOptions
             />

@@ -14,6 +14,7 @@ import { findParentNode } from "@shared/editor/queries/findParentNode";
 import type { MenuItem } from "@shared/editor/types";
 import { toastNotice } from "~/editor/toastNotice";
 import { hideScrollbars, s } from "@shared/styles";
+import { bookmarkUrl } from "@shared/utils/bookmark";
 import { getEventFiles } from "@shared/utils/files";
 import { AttachmentValidation } from "@shared/validations";
 import {
@@ -421,6 +422,7 @@ function SuggestionsMenu<T extends MenuItem>(props: Props<T>) {
             attrs
           );
         case "embed":
+        case "bookmark":
           return triggerLinkInput(item);
         default:
           insertNode(item);
@@ -458,6 +460,17 @@ function SuggestionsMenu<T extends MenuItem>(props: Props<T>) {
       event.stopPropagation();
 
       const href = event.currentTarget.value;
+
+      if (insertItem.name === "bookmark") {
+        if (!bookmarkUrl(href)) {
+          toast.error(t("Sorry, that link is not valid"));
+          return;
+        }
+
+        insertNode({ name: "bookmark", attrs: { href } });
+        return;
+      }
+
       const matches = "matcher" in insertItem && insertItem.matcher(href);
 
       if (!matches) {
@@ -490,6 +503,16 @@ function SuggestionsMenu<T extends MenuItem>(props: Props<T>) {
     }
 
     const href = event.clipboardData.getData("text/plain");
+
+    if (insertItem.name === "bookmark") {
+      if (bookmarkUrl(href)) {
+        event.preventDefault();
+        event.stopPropagation();
+        insertNode({ name: "bookmark", attrs: { href } });
+      }
+      return;
+    }
+
     const matches = "matcher" in insertItem && insertItem.matcher(href);
 
     if (matches) {

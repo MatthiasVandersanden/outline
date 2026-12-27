@@ -1,8 +1,10 @@
 import Router from "@koa/router";
 import type { FindOptions, WhereAttributeHash, WhereOptions } from "sequelize";
 import { Op } from "sequelize";
+import isUUID from "validator/lib/isUUID";
 import { randomString } from "@shared/random";
 import { errToId } from "@shared/utils/error";
+import { Hour } from "@shared/utils/time";
 import { QueryNotices, TeamPreference } from "@shared/types";
 import AuthenticationHelper from "@shared/helpers/AuthenticationHelper";
 import {
@@ -10,7 +12,10 @@ import {
   AuthorizationError,
   InvalidRequestError,
   NotFoundError,
+  RateLimitExceededError,
 } from "@server/errors";
+import Redis from "@server/storage/redis";
+import { RedisPrefixHelper } from "@server/utils/RedisPrefixHelper";
 import ShareSubscriptionConfirmEmail from "@server/emails/templates/ShareSubscriptionConfirmEmail";
 import auth from "@server/middlewares/authentication";
 import { rateLimiter } from "@server/middlewares/rateLimiter";
@@ -47,6 +52,10 @@ import {
 import shareDomains from "@server/middlewares/shareDomains";
 import env from "@server/env";
 import { safeEqual } from "@server/utils/crypto";
+import {
+  setShareUnlockCookie,
+  shareAccessFromContext,
+} from "@server/utils/shareUnlock";
 
 const router = new Router();
 
@@ -69,6 +78,7 @@ router.post(
         collectionId,
         documentId,
         teamId: teamFromCtx?.id,
+        access: shareAccessFromContext(ctx),
       });
 
       // reload with membership scope if user is authenticated
@@ -401,6 +411,7 @@ router.post(
       expiresAt,
       title,
       iconUrl,
+      password,
     } = ctx.input.body;
 
     const { user } = ctx.auth;
@@ -432,11 +443,49 @@ router.post(
       iconUrl: iconUrl === "" ? null : iconUrl,
     });
 
+    if (password !== undefined) {
+      await share.setPassword(password);
+    }
+
     await share.saveWithCtx(ctx);
 
     ctx.body = {
       data: presentShare(share, { isAdmin: user.isAdmin }),
       policies: presentPolicies(user, [share]),
+    };
+  }
+);
+
+router.post(
+  "shares.unlock",
+  rateLimiter(RateLimiterStrategy.FivePerMinute),
+  validate(T.SharesUnlockSchema),
+  async (ctx: Context<T.SharesUnlockReq>) => {
+    const { id, password } = ctx.input.body;
+    const team = await getTeamFromContext(ctx, { includeOAuthState: false });
+    const share = await findShareToUnlock(id, team?.id);
+
+    // The limit above is per visitor. This one is per share, so that guesses
+    // from many addresses are slowed down too.
+    if (share && (await isUnlockBlocked(share.id))) {
+      throw RateLimitExceededError(
+        "Too many wrong passwords were given for this share, try again later"
+      );
+    }
+
+    // The same error for a share that does not exist, one without a password
+    // and a wrong password, so that the response tells nothing about shares.
+    if (!share || !(await share.verifyPassword(password))) {
+      if (share?.passwordHash) {
+        await countUnlockFailure(share.id);
+      }
+      throw AuthorizationError("The password is not correct");
+    }
+
+    setShareUnlockCookie(ctx, share);
+
+    ctx.body = {
+      success: true,
     };
   }
 );
@@ -479,6 +528,7 @@ router.get(
     const { share, sharedTree } = await loadPublicShare({
       id,
       teamId: team?.id,
+      access: shareAccessFromContext(ctx),
     });
 
     if (!share.allowIndexing) {
@@ -514,10 +564,19 @@ router.post(
       id: shareId,
       documentId,
       teamId: team?.id,
+      access: shareAccessFromContext(ctx),
     });
 
     if (!share.allowSubscriptions) {
       throw InvalidRequestError("Subscriptions are not enabled for this share");
+    }
+
+    // Update emails would tell the titles of documents to anyone who once
+    // subscribed, so a share with a password does not send them.
+    if (share.hasPassword) {
+      throw InvalidRequestError(
+        "Subscriptions are not available for a share with a password"
+      );
     }
 
     const emailFingerprint = ShareSubscription.normalizeEmailFingerprint(email);
@@ -661,6 +720,30 @@ router.get(
  * @param isCollection whether the share is for a collection.
  * @throws AuthorizationError if the credential cannot read the shared content.
  */
+/**
+ * Finds the published share that a visitor wants to unlock with its password.
+ *
+ * @param id the id or the URL slug of the share.
+ * @param teamId the id of the team of the request, required for a slug.
+ * @returns the share, or null if there is no share that can be viewed.
+ */
+const findShareToUnlock = async (id: string, teamId: string | undefined) => {
+  const isSlug = !isUUID(id);
+  if (isSlug && !teamId) {
+    return null;
+  }
+
+  return Share.unscoped()
+    .scope("notExpired")
+    .findOne({
+      where: {
+        ...(isSlug ? { urlId: id, teamId } : { id }),
+        published: true,
+        revokedAt: { [Op.is]: null },
+      },
+    });
+};
+
 const authorizeShareScope = (ctx: Context, isCollection: boolean) => {
   const readPaths = isCollection
     ? ["/api/collections.info", "/api/documents.info"]
@@ -739,5 +822,35 @@ router.post(
     };
   }
 );
+
+/** The wrong passwords that one share accepts in an hour, from all visitors. */
+const maxUnlockFailures = 20;
+
+/**
+ * Whether a share has had too many wrong passwords in the last hour.
+ *
+ * @param shareId the id of the share.
+ * @returns true if no more passwords are tried for now.
+ */
+async function isUnlockBlocked(shareId: string): Promise<boolean> {
+  const failures = await Redis.ephemeralClient.get(
+    RedisPrefixHelper.getShareUnlockFailuresKey(shareId)
+  );
+  return Number(failures ?? 0) >= maxUnlockFailures;
+}
+
+/**
+ * Count a wrong password for a share. The count starts again an hour after
+ * the first wrong password.
+ *
+ * @param shareId the id of the share.
+ */
+async function countUnlockFailure(shareId: string) {
+  const key = RedisPrefixHelper.getShareUnlockFailuresKey(shareId);
+  const failures = await Redis.ephemeralClient.incr(key);
+  if (failures === 1) {
+    await Redis.ephemeralClient.expire(key, Hour.seconds);
+  }
+}
 
 export default router;

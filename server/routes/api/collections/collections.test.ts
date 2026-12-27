@@ -2,6 +2,7 @@ import {
   CollectionPermission,
   CollectionStatusFilter,
   DocumentPermission,
+  PropertyType,
   Scope,
 } from "@shared/types";
 import { DeprecationValidation } from "@shared/validations";
@@ -2012,6 +2013,38 @@ describe("#collections.duplicate", () => {
 });
 
 describe("#collections.update", () => {
+  it("should not change a property to or from a unique ID", async () => {
+    const admin = await buildAdmin();
+    const collection = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+      propertyDefinitions: [
+        { id: "count", name: "Count", type: PropertyType.Number },
+        { id: "uid", name: "ID", type: PropertyType.UniqueId },
+      ],
+    });
+    const update = (count: PropertyType, uid: PropertyType) =>
+      server.post("/api/collections.update", admin, {
+        body: {
+          id: collection.id,
+          propertyDefinitions: [
+            { id: "count", name: "Count", type: count },
+            { id: "uid", name: "ID", type: uid },
+          ],
+        },
+      });
+
+    expect(
+      (await update(PropertyType.UniqueId, PropertyType.UniqueId)).status
+    ).toEqual(400);
+    expect(
+      (await update(PropertyType.Number, PropertyType.Number)).status
+    ).toEqual(400);
+    expect(
+      (await update(PropertyType.Text, PropertyType.UniqueId)).status
+    ).toEqual(200);
+  });
+
   it("should not add a membership when permission is omitted", async () => {
     const admin = await buildAdmin();
     const collection = await buildCollection({

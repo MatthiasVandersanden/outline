@@ -1,6 +1,7 @@
 import presentApiKey from "./apiKey";
 import presentAttachment from "./attachment";
 import presentAuthenticationProvider from "./authenticationProvider";
+import presentAutomation from "./automation";
 import presentAvailableTeam from "./availableTeam";
 import presentCollection from "./collection";
 import presentComment from "./comment";
@@ -58,6 +59,7 @@ export {
   presentOAuthClient,
   presentPublishedOAuthClient,
   presentPublicTeam,
+  presentAutomation,
   presentPin,
   presentPolicies,
   presentProviderConfig,

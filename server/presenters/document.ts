@@ -3,6 +3,7 @@ import { chunk } from "es-toolkit/compat";
 import { Op } from "sequelize";
 import { coverAttachmentId } from "@shared/utils/cover";
 import { Hour } from "@shared/utils/time";
+import env from "@server/env";
 import { traceFunction } from "@server/logging/tracing";
 import type { Document } from "@server/models";
 import Attachment from "@server/models/Attachment";
@@ -50,9 +51,20 @@ async function signCover(document: Document): Promise<string | null> {
   const attachment = await Attachment.findOne({
     where: { id: attachmentId, teamId: document.teamId },
   });
-  return attachment
-    ? await FileStorage.getSignedUrl(attachment.key, Hour.seconds)
-    : null;
+  if (!attachment) {
+    return null;
+  }
+
+  // A signed URL of local storage points at this installation, which may be
+  // served without HTTPS or on the domain of the share. It is presented as a
+  // path, so that it loads from the host that serves the share.
+  const signedUrl = await FileStorage.getSignedUrl(
+    attachment.key,
+    Hour.seconds
+  );
+  return signedUrl.startsWith(`${env.URL}/api/files.get?`)
+    ? signedUrl.slice(env.URL.length)
+    : signedUrl;
 }
 
 async function presentDocument(
@@ -74,6 +86,7 @@ async function presentDocument(
           signedUrls: Hour.seconds,
           teamId: document.teamId,
           removeMarks: ["comment"],
+          removeSuggestions: true,
           internalUrlBase: `/s/${options.shareId}`,
         }
       : undefined
@@ -165,6 +178,19 @@ async function presentDocument(
     res.templateId = document.templateId;
     res.insightsEnabled = document.insightsEnabled;
     res.popularityScore = document.popularityScore;
+    res.verifiedAt = document.verifiedAt;
+    res.verificationExpiresAt = document.verificationExpiresAt;
+    res.verifiedBy = null;
+    if (document.verifiedById) {
+      // The verifier is not part of the default scope, so that the many
+      // queries for documents that are not verified do not join it.
+      const verifiedBy =
+        document.verifiedBy ??
+        (await document.$get("verifiedBy", { paranoid: false }));
+      if (verifiedBy) {
+        res.verifiedBy = presentUser(verifiedBy);
+      }
+    }
     if (document.deletedById) {
       const deletedBy =
         document.deletedBy ??

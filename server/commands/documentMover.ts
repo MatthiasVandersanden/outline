@@ -1,4 +1,5 @@
 import { Transaction } from "sequelize";
+import { PropertyType } from "@shared/types";
 import { traceFunction } from "@server/logging/tracing";
 import { Document, Collection, Pin } from "@server/models";
 import type { Context } from "@server/types";
@@ -181,6 +182,19 @@ async function documentMover(
       },
       transaction,
     });
+
+    // The bulk update above runs no hooks, so the children get their numbers
+    // for the unique ID properties of the new collection here.
+    const hasUniqueId = (newCollection?.propertyDefinitions ?? []).some(
+      (definition) => definition.type === PropertyType.UniqueId
+    );
+    if (hasUniqueId) {
+      for (const child of documents) {
+        if (await child.assignUniqueIds({ transaction, replace: true })) {
+          await child.save({ transaction, silent: true, hooks: false });
+        }
+      }
+    }
 
     document.collection = newCollection;
     result.documents.push(

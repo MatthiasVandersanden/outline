@@ -49,6 +49,27 @@ export class RedisPrefixHelper {
   }
 
   /**
+   * Gets key for counting the wrong passwords given for a share.
+   *
+   * @param shareId The share ID.
+   * @returns the counter key string.
+   */
+  public static getShareUnlockFailuresKey(shareId: string) {
+    return `share:unlock:failures:${shareId}`;
+  }
+
+  /**
+   * Gets key for counting the documents that automations created in a
+   * collection.
+   *
+   * @param collectionId The collection ID.
+   * @returns the counter key string.
+   */
+  public static getAutomationDocumentsKey(collectionId: string) {
+    return `automation:documents:${collectionId}`;
+  }
+
+  /**
    * Gets key for caching embed check results. This is a global cache key
    * (not team-specific) since embed headers are the same for all users.
    *
@@ -57,6 +78,16 @@ export class RedisPrefixHelper {
    */
   public static getEmbedCheckKey(url: string) {
     return `embed:${url}`;
+  }
+
+  /**
+   * Gets key for caching the metadata of a web page for a bookmark.
+   *
+   * @param url The url to generate a cache key for.
+   * @returns the cache key string.
+   */
+  public static getLinkMetadataKey(url: string) {
+    return `link-metadata:${url}`;
   }
 
   /**

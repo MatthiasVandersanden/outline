@@ -57,6 +57,7 @@ class Notification extends Model {
         NotificationEventType.AddUserToDocument,
         NotificationEventType.AddOwnerToDocument,
         NotificationEventType.RequestDocumentAccess,
+        NotificationEventType.VerificationExpired,
       ],
       collections: [
         NotificationEventType.CreateCollection,
@@ -238,6 +239,8 @@ class Notification extends Model {
         return t("shared");
       case NotificationEventType.AddOwnerToDocument:
         return t("made you an owner of");
+      case NotificationEventType.VerificationExpired:
+        return t("is no longer verified");
       case NotificationEventType.AddUserToCollection:
         return t("invited you to");
       case NotificationEventType.AddOwnerToCollection:
@@ -326,6 +329,7 @@ class Notification extends Model {
         return collection ? collectionPath(collection) : "";
       }
       case NotificationEventType.RequestDocumentAccess:
+      case NotificationEventType.VerificationExpired:
       case NotificationEventType.AddUserToDocument:
       case NotificationEventType.AddOwnerToDocument:
       case NotificationEventType.GroupMentionedInDocument:

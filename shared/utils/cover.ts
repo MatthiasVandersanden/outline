@@ -12,6 +12,8 @@ export const coverDefaultPosition = 50;
 const attachmentPath =
   /^\/api\/attachments\.redirect\?id=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const signedFilePath = /^\/api\/files\.get\?sig=[A-Za-z0-9._-]+$/;
+
 /** A cover as it is displayed. */
 export type Cover =
   | {
@@ -28,8 +30,9 @@ export type Cover =
     };
 
 /**
- * Parse the stored cover of a document. A cover is either a color, an uploaded
- * attachment, or an image at an HTTPS URL.
+ * Parse the cover of a document. A cover is either a color, an uploaded
+ * attachment, or an image at an HTTPS URL. For a public share the server
+ * replaces an attachment by a signed file path, see `isSignedCover`.
  *
  * @param value the stored value.
  * @returns the cover, or undefined if the value is empty or not a valid cover.
@@ -46,7 +49,7 @@ export function parseCover(
     return validateColorHex(color) ? { type: "color", color } : undefined;
   }
 
-  if (attachmentPath.test(value)) {
+  if (attachmentPath.test(value) || signedFilePath.test(value)) {
     return { type: "image", url: value };
   }
 
@@ -58,6 +61,19 @@ export function parseCover(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Whether a cover is a signed path to a file of this installation. The server
+ * presents the cover of a publicly shared document this way, because visitors
+ * of a share cannot load attachments. Such a path expires, so it is never
+ * stored as a cover.
+ *
+ * @param value the cover value.
+ * @returns true if the value is a signed file path.
+ */
+export function isSignedCover(value: string | null | undefined): boolean {
+  return !!value && signedFilePath.test(value);
 }
 
 /**

@@ -19,6 +19,91 @@ export const titlePropertyId = "title";
 /** The id of the pseudo property that is the last update of a document. */
 export const updatedAtPropertyId = "updatedAt";
 
+/** The id of the pseudo property that is the creation of a document. */
+export const createdAtPropertyId = "createdAt";
+
+const computedTypes = new Set<PropertyType>([
+  PropertyType.Rollup,
+  PropertyType.Formula,
+  PropertyType.CreatedBy,
+  PropertyType.UpdatedBy,
+  PropertyType.CreatedAt,
+  PropertyType.UpdatedAt,
+]);
+
+/**
+ * Whether the value of a property type is calculated when it is shown, and
+ * so never stored on the document.
+ *
+ * @param type the type of the property.
+ * @returns true for rollups, formulas and the created and updated types.
+ */
+export function isComputedType(type: PropertyType): boolean {
+  return computedTypes.has(type);
+}
+
+/**
+ * Whether users can set the value of a property type.
+ *
+ * @param type the type of the property.
+ * @returns false for calculated types and for unique IDs, which the server
+ * assigns.
+ */
+export function isEditableType(type: PropertyType): boolean {
+  return !isComputedType(type) && type !== PropertyType.UniqueId;
+}
+
+/** A place on the map. */
+export interface LocationValue {
+  /** The latitude in degrees, from -90 to 90. */
+  lat: number;
+  /** The longitude in degrees, from -180 to 180. */
+  lng: number;
+  /** The name of the place, if it has one. */
+  name: string;
+}
+
+/**
+ * Read the value of a location property: `lat,lng` followed by an optional
+ * name, for example `52.37,4.9 Amsterdam`.
+ *
+ * @param value the stored value.
+ * @returns the place, or undefined if the value is not a location.
+ */
+export function parseLocation(value: unknown): LocationValue | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const match =
+    /^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)(?:\s+(.*))?$/.exec(
+      value
+    );
+  if (!match) {
+    return undefined;
+  }
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return undefined;
+  }
+  return { lat, lng, name: (match[3] ?? "").trim() };
+}
+
+/**
+ * Write a place as the value of a location property.
+ *
+ * @param location the place.
+ * @returns the value to store.
+ */
+export function formatLocation(location: LocationValue): string {
+  const round = (degrees: number) => Number(degrees.toFixed(6));
+  return `${round(location.lat)},${round(location.lng)} ${location.name}`.trim();
+}
+
+// A date and time as an ISO string compares by its day against a date.
+const dayOf = (value: string): string =>
+  /^\d{4}-\d{2}-\d{2}T/.test(value) ? value.slice(0, 10) : value;
+
 /** The result of checking a property value. */
 export type NormalizedValue =
   | {
@@ -77,8 +162,11 @@ export function normalizePropertyValue(
   definition: PropertyDefinition,
   value: unknown
 ): NormalizedValue {
-  if (definition.type === PropertyType.Rollup) {
+  if (isComputedType(definition.type)) {
     return invalid(`${definition.name} is calculated and cannot be set`);
+  }
+  if (definition.type === PropertyType.UniqueId) {
+    return invalid(`${definition.name} is assigned automatically`);
   }
   if (value === null || value === undefined || value === "") {
     return valid(null);
@@ -110,6 +198,19 @@ export function normalizePropertyValue(
         return invalid(`${definition.name} must be a valid link`);
       }
       return valid(text);
+    }
+
+    case PropertyType.Location: {
+      const location = parseLocation(value);
+      if (
+        !location ||
+        location.name.length > PropertyValidation.maxNameLength * 2
+      ) {
+        return invalid(
+          `${definition.name} must be a latitude and a longitude, such as 52.37,4.9`
+        );
+      }
+      return valid(formatLocation(location));
     }
 
     case PropertyType.Number:
@@ -190,6 +291,7 @@ export function filterOperators(type?: PropertyType): FilterOperator[] {
 
   switch (type) {
     case PropertyType.Number:
+    case PropertyType.UniqueId:
       return [
         FilterOperator.Is,
         FilterOperator.IsNot,
@@ -198,6 +300,8 @@ export function filterOperators(type?: PropertyType): FilterOperator[] {
         ...empty,
       ];
     case PropertyType.Date:
+    case PropertyType.CreatedAt:
+    case PropertyType.UpdatedAt:
       return [
         FilterOperator.Is,
         FilterOperator.Before,
@@ -208,12 +312,16 @@ export function filterOperators(type?: PropertyType): FilterOperator[] {
       return [FilterOperator.Checked, FilterOperator.Unchecked];
     case PropertyType.Select:
     case PropertyType.User:
+    case PropertyType.CreatedBy:
+    case PropertyType.UpdatedBy:
       return [FilterOperator.Is, FilterOperator.IsNot, ...empty];
     case PropertyType.MultiSelect:
     case PropertyType.Relation:
       return [FilterOperator.Contains, FilterOperator.NotContains, ...empty];
     case PropertyType.Rollup:
+    case PropertyType.Formula:
       return [
+        FilterOperator.Contains,
         FilterOperator.Is,
         FilterOperator.GreaterThan,
         FilterOperator.LessThan,
@@ -276,7 +384,7 @@ export function matchesFilter(
   }
 
   const text = (input: PropertyValue | undefined) =>
-    isEmptyValue(input) ? "" : String(input).toLowerCase();
+    isEmptyValue(input) ? "" : dayOf(String(input)).toLowerCase();
 
   switch (operator) {
     case FilterOperator.Contains:
@@ -300,9 +408,9 @@ export function matchesFilter(
     case FilterOperator.LessThan:
       return typeof value === "number" && value < Number(target);
     case FilterOperator.Before:
-      return typeof value === "string" && value !== "" && value < target;
+      return typeof value === "string" && value !== "" && dayOf(value) < target;
     case FilterOperator.After:
-      return typeof value === "string" && value > target;
+      return typeof value === "string" && dayOf(value) > target;
     default:
       return true;
   }
@@ -365,6 +473,9 @@ export function rowValue(
   if (propertyId === updatedAtPropertyId) {
     return row.updatedAt;
   }
+  if (propertyId === createdAtPropertyId) {
+    return row.createdAt;
+  }
   return row.properties[propertyId];
 }
 
@@ -385,6 +496,7 @@ export function applyView<T extends DatabaseRow>(
   const known = (propertyId: string) =>
     propertyId === titlePropertyId ||
     propertyId === updatedAtPropertyId ||
+    propertyId === createdAtPropertyId ||
     byId.has(propertyId);
 
   const filters = view.filters.filter((f: ViewFilter) => known(f.propertyId));

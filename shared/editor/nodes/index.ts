@@ -5,10 +5,13 @@ import HeadingPrefix from "../extensions/HeadingPrefix";
 import History from "../extensions/History";
 import InputRuleUndo from "../extensions/InputRuleUndo";
 import MaxLength from "../extensions/MaxLength";
+import { SuggestChanges } from "../extensions/SuggestChanges";
 import TableValues from "../extensions/TableValues";
+import DuplicateBlock from "../extensions/DuplicateBlock";
 import TrailingNode from "../extensions/TrailingNode";
 import type { AnyExtensionClass } from "../lib/types";
 import BlockAnchor from "../marks/BlockAnchor";
+import BlockBackground from "../marks/BlockBackground";
 import Bold from "../marks/Bold";
 import Code from "../marks/Code";
 import Comment from "../marks/Comment";
@@ -17,11 +20,15 @@ import Italic from "../marks/Italic";
 import Link from "../marks/Link";
 import TemplatePlaceholder from "../marks/Placeholder";
 import Strikethrough from "../marks/Strikethrough";
+import { Deletion } from "../marks/Deletion";
+import { Insertion } from "../marks/Insertion";
 import TextColor from "../marks/TextColor";
 import Underline from "../marks/Underline";
 import Attachment from "./Attachment";
 import Audio from "./Audio";
+import Bookmark from "./Bookmark";
 import Blockquote from "./Blockquote";
+import Button from "./Button";
 import Breadcrumbs from "./Breadcrumbs";
 import BulletList from "./BulletList";
 import CheckboxItem from "./CheckboxItem";
@@ -132,6 +139,7 @@ export const richExtensions: Nodes = [
   Attachment,
   Video,
   Audio,
+  Bookmark,
   TableOfContents,
   Breadcrumbs,
   Footnote,
@@ -142,6 +150,11 @@ export const richExtensions: Nodes = [
   Highlight,
   TextColor,
   BlockAnchor,
+  Insertion,
+  Deletion,
+  SuggestChanges,
+  BlockBackground,
+  DuplicateBlock,
   TemplatePlaceholder,
   Math,
   MathBlock,
@@ -155,6 +168,7 @@ export const richExtensions: Nodes = [
   Tabs,
   Database,
   SyncedBlock,
+  Button,
   ...listExtensions,
   ...tableExtensions,
 ];

@@ -1,3 +1,4 @@
+import { reaction } from "mobx";
 import { observer } from "mobx-react";
 import * as React from "react";
 import type { RouteComponentProps, StaticContext } from "react-router";
@@ -68,8 +69,16 @@ type Props = RouteComponentProps<Params, StaticContext, LocationState> & {
 };
 
 function DataLoader({ match, children }: Props) {
-  const { ui, views, shares, comments, documents, revisions, collections } =
-    useStores();
+  const {
+    ui,
+    views,
+    shares,
+    comments,
+    documents,
+    revisions,
+    collections,
+    connectivity,
+  } = useStores();
   const team = useCurrentTeam();
   const user = useCurrentUser();
   const { setDocument } = useDocumentContext();
@@ -123,6 +132,37 @@ function DataLoader({ match, children }: Props) {
     }
     void fetchDocument();
   }, [ui, documents, missingPolicy, documentSlug]);
+
+  // While offline the document comes from the offline cache, or fails to load.
+  // Fetch it again when the server is reachable, so that it is current.
+  React.useEffect(
+    () =>
+      reaction(
+        () => connectivity.isOffline,
+        (isOffline) => {
+          if (isOffline) {
+            return;
+          }
+          documents
+            .fetch(documentSlug, { force: true })
+            .then((document) => {
+              setError(null);
+
+              // The comments may have come from the offline cache too.
+              if (!team.commentingEnabled) {
+                return undefined;
+              }
+              return comments.fetchAll({
+                documentId: document.id,
+                limit: 100,
+                direction: "ASC",
+              });
+            })
+            .catch((err) => setError(toError(err)));
+        }
+      ),
+    [connectivity, documents, comments, team, documentSlug]
+  );
 
   const fetchRevisionById = React.useCallback(
     async (id: string, onError: (err: Error) => void) => {
@@ -242,11 +282,19 @@ function DataLoader({ match, children }: Props) {
           team.commentingEnabled &&
           (!isJustCreated || document.sourceMetadata?.originalDocumentId)
         ) {
-          void comments.fetchAll({
-            documentId: document.id,
-            limit: 100,
-            direction: "ASC",
-          });
+          comments
+            .fetchAll({
+              documentId: document.id,
+              limit: 100,
+              direction: "ASC",
+            })
+            .catch((err) => {
+              // Without a connection the comments are not available, which
+              // must not surface as an unhandled error.
+              if (!(err instanceof OfflineError)) {
+                Logger.error("Failed to fetch comments", toError(err));
+              }
+            });
         }
 
         // A newly created document has no share of its own, though it can still inherit one

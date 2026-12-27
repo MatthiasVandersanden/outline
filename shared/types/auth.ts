@@ -17,6 +17,8 @@ export enum Scope {
 export enum AuthenticationType {
   API = "api",
   APP = "app",
+  /** An automation acting as the user that set it up. */
+  AUTOMATION = "automation",
   CHAT = "chat",
   MCP = "mcp",
   OAUTH = "oauth",

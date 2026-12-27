@@ -78,6 +78,57 @@ export default ({ mode }: ConfigEnv) => {
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
+              // The HTML entry is the same for every page of the app. It is
+              // always fetched from the network, and the last copy is only
+              // served when the network cannot be reached, so that the app
+              // opens offline and is never stale after a deploy. Pages that
+              // render differently, such as public shares, are left out.
+              urlPattern: ({ request, url }) =>
+                request.mode === "navigate" &&
+                !/^\/(api|auth|oauth|mcp|s|share|static|embeds|locales)(\/|$)/.test(
+                  url.pathname
+                ),
+              handler: async ({ request }) => {
+                const cache = await caches.open("app-shell");
+                try {
+                  const response = await fetch(request);
+                  const type = response.headers.get("content-type") ?? "";
+                  if (
+                    response.ok &&
+                    !response.redirected &&
+                    type.includes("text/html")
+                  ) {
+                    await cache.put("/", response.clone());
+                  }
+                  return response;
+                } catch (err) {
+                  const cached = await cache.match("/");
+                  if (cached) {
+                    return cached;
+                  }
+                  throw err;
+                }
+              },
+            },
+            {
+              // Fonts and translations are not hashed, so that they are
+              // refreshed in the background whenever they are used.
+              urlPattern: ({ url }) =>
+                url.pathname.startsWith("/fonts/") ||
+                url.pathname.startsWith("/locales/"),
+              handler: "StaleWhileRevalidate",
+              options: {
+                cacheName: "static-cache",
+                expiration: {
+                  maxEntries: 50,
+                  maxAgeSeconds: 2592000, // 30 days
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
+            {
               // Chunks are content-hashed and immutable, so cache them on
               // first use rather than precaching the entire build.
               urlPattern: ({ url }) =>

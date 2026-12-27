@@ -8,6 +8,7 @@ import { s } from "@shared/styles";
 import { breakpoint } from "@shared/styles/breakpoint";
 import type { PropertyDefinition, PropertyValue } from "@shared/types";
 import { PropertyType } from "@shared/types";
+import { isEditableType } from "@shared/utils/properties";
 import type Document from "~/models/Document";
 import NudeButton from "~/components/NudeButton";
 import {
@@ -15,10 +16,8 @@ import {
   PropertySettings,
 } from "~/components/Properties/PropertySettings";
 import { PropertyValueEditor } from "~/components/Properties/PropertyValueEditor";
-import {
-  PropertyTypeIcon,
-  rollupValueFor,
-} from "~/components/Properties/propertyTypes";
+import { propertyValueOf } from "~/components/Properties/computed";
+import { PropertyTypeIcon } from "~/components/Properties/propertyTypes";
 import {
   Popover,
   PopoverContent,
@@ -26,6 +25,7 @@ import {
 } from "~/components/primitives/Popover";
 import usePolicy from "~/hooks/usePolicy";
 import useStores from "~/hooks/useStores";
+import Tooltip from "~/components/Tooltip";
 
 interface Props {
   /** The document to show the properties of. */
@@ -77,14 +77,16 @@ export const DocumentProperties = observer(function DocumentProperties_({
         <Row key={definition.id}>
           {canManage ? (
             <Popover>
-              <PopoverTrigger>
-                <NameButton
-                  aria-label={t("Edit property {{ name }}", definition)}
-                >
-                  <PropertyTypeIcon type={definition.type} />
-                  <span>{definition.name}</span>
-                </NameButton>
-              </PopoverTrigger>
+              <Tooltip content={t("Edit property")}>
+                <PopoverTrigger>
+                  <NameButton
+                    aria-label={t("Edit property {{ name }}", definition)}
+                  >
+                    <PropertyTypeIcon type={definition.type} />
+                    <span>{definition.name}</span>
+                  </NameButton>
+                </PopoverTrigger>
+              </Tooltip>
               <PopoverContent
                 aria-label={definition.name}
                 width={280}
@@ -106,8 +108,13 @@ export const DocumentProperties = observer(function DocumentProperties_({
           <Value>
             <PropertyValueEditor
               definition={definition}
-              value={document.properties[definition.id]}
-              readOnly={!canUpdate}
+              value={propertyValueOf(
+                definition,
+                document,
+                definitions,
+                documents
+              )}
+              readOnly={!canUpdate || !isEditableType(definition.type)}
               onChange={(value) => handleChange(definition, value)}
               onCreateOption={
                 canManage &&
@@ -116,11 +123,6 @@ export const DocumentProperties = observer(function DocumentProperties_({
                   ? (name) => collection.addPropertyOption(definition.id, name)
                   : undefined
               }
-              rollupValue={rollupValueFor(
-                definition,
-                document.properties,
-                documents
-              )}
             />
           </Value>
         </Row>

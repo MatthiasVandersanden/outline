@@ -16,6 +16,7 @@ import * as T from "./schema";
 import { getTeamFromContext } from "@server/utils/passport";
 import { QueryHelper } from "@server/storage/QueryHelper";
 import { loadPublicShare } from "@server/commands/shareLoader";
+import { shareAccessFromContext } from "@server/utils/shareUnlock";
 import { AuthorizationError, ValidationError } from "@server/errors";
 import { assertIn } from "@server/validation";
 import { AttachmentValidation } from "@shared/validations";
@@ -94,6 +95,7 @@ router.get(
       const { share } = await loadPublicShare({
         id: shareId,
         teamId: teamFromCtx?.id,
+        access: shareAccessFromContext(ctx),
       });
 
       // Note: This is purposefully using a somewhat looser authorization check.

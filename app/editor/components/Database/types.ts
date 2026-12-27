@@ -1,5 +1,6 @@
 import type {
   DatabaseRow,
+  DatabaseView,
   PropertyDefinition,
   PropertyValues,
 } from "@shared/types";
@@ -12,18 +13,34 @@ export interface Row extends DatabaseRow {
   document: Document;
 }
 
+/** What a new row starts with. */
+export interface NewRow {
+  /** The title of the document. */
+  title?: string;
+  /** The property values of the document. */
+  values?: PropertyValues;
+  /** The id of the template to create the document from. */
+  templateId?: string;
+}
+
 /** What every layout of a database view needs to render the rows. */
 export interface LayoutProps {
   /** The rows of the view, filtered and sorted. */
   rows: Row[];
   /** The properties that the view shows, in order. */
   columns: PropertyDefinition[];
+  /** All properties of the database, shown or not. */
+  definitions: PropertyDefinition[];
+  /** The view that is shown. */
+  view: DatabaseView;
   /** The collection that defines the properties. */
   collection: Collection;
   /** Whether the user can add, change and delete properties. */
   canManage: boolean;
   /** Whether the user can add rows. */
   canCreate: boolean;
-  /** Adds a row, optionally with a title and property values. */
-  onCreate: (title?: string, values?: PropertyValues) => Promise<void>;
+  /** Adds a row. Resolves when the row is saved or the attempt has failed. */
+  onCreate: (row?: NewRow) => Promise<void>;
+  /** The rows for the documents nested in a document, for sub-items. */
+  childRows: (documentId: string) => Row[];
 }

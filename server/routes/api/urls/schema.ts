@@ -2,6 +2,7 @@ import { isNil } from "es-toolkit/compat";
 import isUUID from "validator/lib/isUUID";
 import { z } from "zod";
 import { UrlHelper } from "@shared/utils/UrlHelper";
+import { bookmarkUrl } from "@shared/utils/bookmark";
 import { isUrl } from "@shared/utils/urls";
 import { ValidateURL } from "@server/validation";
 import { BaseSchema } from "../schema";
@@ -60,3 +61,14 @@ export const UrlsCheckEmbedSchema = BaseSchema.extend({
 });
 
 export type UrlsCheckEmbedReq = z.infer<typeof UrlsCheckEmbedSchema>;
+
+export const UrlsMetadataSchema = BaseSchema.extend({
+  body: z.object({
+    /** The http or https address of the page to read the metadata of. */
+    url: z
+      .string()
+      .refine((val) => !!bookmarkUrl(val), { message: ValidateURL.message }),
+  }),
+});
+
+export type UrlsMetadataReq = z.infer<typeof UrlsMetadataSchema>;

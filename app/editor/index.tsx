@@ -102,6 +102,8 @@ export type Props = {
   focusedCommentId?: string;
   /** If the editor should not allow editing */
   readOnly?: boolean;
+  /** If edits are recorded as suggestions and not applied directly */
+  suggesting?: boolean;
   /**
    * Whether we are rendering a cached version of the document while multiplayer loads.
    * This is used to disable some editor functionality

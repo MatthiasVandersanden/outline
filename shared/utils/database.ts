@@ -1,5 +1,10 @@
-import type { DatabaseView, ViewFilter, ViewSort } from "../types";
-import { DatabaseViewType, FilterOperator } from "../types";
+import type { ChartConfig, DatabaseView, ViewFilter, ViewSort } from "../types";
+import {
+  ChartAggregate,
+  ChartType,
+  DatabaseViewType,
+  FilterOperator,
+} from "../types";
 import { PropertyValidation } from "../validations";
 
 /** Which documents are the rows of a database block. */
@@ -8,17 +13,26 @@ export enum DatabaseScope {
   Children = "children",
   /** All documents of the collection. */
   Collection = "collection",
+  /**
+   * The documents nested in another document, named by `sourceId`. This is a
+   * linked view: the same rows as the database on that document.
+   */
+  Document = "document",
 }
 
 /** The attributes of a database block. */
 export interface DatabaseAttrs {
   /** Which documents are the rows. */
   scope: DatabaseScope;
+  /** The id of the document whose nested documents are the rows, if linked. */
+  sourceId?: string;
   /** The saved views, at least one. */
   views: DatabaseView[];
 }
 
 const idPattern = /^[A-Za-z0-9_-]{1,36}$/;
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -71,6 +85,59 @@ function sanitizeSort(value: unknown): ViewSort | undefined {
   };
 }
 
+function sanitizeChart(value: unknown): ChartConfig | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const valueProperty = text(value.valueProperty, 36);
+
+  return {
+    type:
+      Object.values(ChartType).find((item) => item === value.type) ??
+      ChartType.Bar,
+    aggregate:
+      Object.values(ChartAggregate).find((item) => item === value.aggregate) ??
+      ChartAggregate.Count,
+    ...(idPattern.test(valueProperty) ? { valueProperty } : {}),
+  };
+}
+
+// The optional parts of a view that name a property, a template or a flag.
+function sanitizeViewOptions(
+  value: Record<string, unknown>
+): Partial<DatabaseView> {
+  const options: Partial<DatabaseView> = {};
+  const propertyKeys = [
+    "groupBy",
+    "subGroupBy",
+    "dateProperty",
+    "endDateProperty",
+    "locationProperty",
+  ] as const;
+
+  for (const key of propertyKeys) {
+    const id = text(value[key], 36);
+    if (idPattern.test(id)) {
+      options[key] = id;
+    }
+  }
+
+  const chart = sanitizeChart(value.chart);
+  if (chart) {
+    options.chart = chart;
+  }
+  if (value.showSubItems === true) {
+    options.showSubItems = true;
+  }
+  if (
+    typeof value.templateId === "string" &&
+    uuidPattern.test(value.templateId)
+  ) {
+    options.templateId = value.templateId;
+  }
+  return options;
+}
+
 function sanitizeView(value: unknown, index: number): DatabaseView | undefined {
   if (!isRecord(value)) {
     return undefined;
@@ -98,6 +165,7 @@ function sanitizeView(value: unknown, index: number): DatabaseView | undefined {
         (item): item is string =>
           typeof item === "string" && idPattern.test(item)
       ),
+    ...sanitizeViewOptions(value),
   };
 }
 
@@ -123,11 +191,20 @@ export function sanitizeDatabaseAttrs(value: unknown): DatabaseAttrs {
       return true;
     });
 
+  const sourceId =
+    typeof input.sourceId === "string" && uuidPattern.test(input.sourceId)
+      ? input.sourceId
+      : undefined;
+  const scope =
+    input.scope === DatabaseScope.Collection
+      ? DatabaseScope.Collection
+      : input.scope === DatabaseScope.Document && sourceId
+        ? DatabaseScope.Document
+        : DatabaseScope.Children;
+
   return {
-    scope:
-      input.scope === DatabaseScope.Collection
-        ? DatabaseScope.Collection
-        : DatabaseScope.Children,
+    scope,
+    ...(scope === DatabaseScope.Document && sourceId ? { sourceId } : {}),
     views: views.length ? views : [createView("default", "Table")],
   };
 }

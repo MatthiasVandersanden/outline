@@ -336,6 +336,15 @@ export default class Collection extends ParanoidModel {
     await this.save({
       propertyDefinitions: [...this.propertyDefinitions, definition],
     });
+
+    // The server numbers the existing documents in the background.
+    if (type === PropertyType.UniqueId) {
+      setTimeout(() => {
+        void this.store.rootStore.documents
+          .fetchPage({ collectionId: this.id })
+          .catch(() => undefined);
+      }, uniqueIdRefreshDelay);
+    }
     return definition;
   };
 
@@ -596,6 +605,9 @@ export default class Collection extends ParanoidModel {
 
   private documentsFetch = new CoalescedFetch();
 }
+
+/** How long the server gets to number existing documents, in milliseconds. */
+const uniqueIdRefreshDelay = 2500;
 
 /**
  * Make an id for a property or an option of a property.

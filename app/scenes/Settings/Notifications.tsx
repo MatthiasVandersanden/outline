@@ -106,6 +106,14 @@ function Notifications() {
           ),
         },
         {
+          events: [NotificationEventType.VerificationExpired],
+          icon: <DoneIcon />,
+          title: t("Verification expired"),
+          description: t(
+            "Receive a notification when the verification of a document you verified expires"
+          ),
+        },
+        {
           events: [NotificationEventType.RequestDocumentAccess],
           icon: <CheckboxIcon checked />,
           title: t("Document access requested"),

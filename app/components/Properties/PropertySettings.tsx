@@ -7,12 +7,14 @@ import styled from "styled-components";
 import { s } from "@shared/styles";
 import type { PropertyDefinition } from "@shared/types";
 import { PropertyType, RollupAggregate } from "@shared/types";
+import { evaluatePropertyFormula } from "@shared/utils/propertyFormula";
 import { PropertyValidation } from "@shared/validations";
 import type Collection from "~/models/Collection";
 import Button from "~/components/Button";
 import Flex from "~/components/Flex";
 import NudeButton from "~/components/NudeButton";
 import Text from "~/components/Text";
+import Tooltip from "~/components/Tooltip";
 import { usePropertyTypeNames, useRollupAggregateNames } from "./propertyTypes";
 
 interface SettingsProps {
@@ -157,14 +159,16 @@ export const PropertySettings = observer(function PropertySettings_({
                   }
                 }}
               />
-              <IconButton
-                aria-label={t("Delete option {{ name }}", item)}
-                onClick={() =>
-                  save({ options: options.filter((o) => o.id !== item.id) })
-                }
-              >
-                <CloseIcon size={16} />
-              </IconButton>
+              <Tooltip content={t("Delete option")}>
+                <IconButton
+                  aria-label={t("Delete option {{ name }}", item)}
+                  onClick={() =>
+                    save({ options: options.filter((o) => o.id !== item.id) })
+                  }
+                >
+                  <CloseIcon size={16} />
+                </IconButton>
+              </Tooltip>
             </OptionRow>
           ))}
           <form onSubmit={handleAddOption}>
@@ -265,6 +269,39 @@ export const PropertySettings = observer(function PropertySettings_({
           </>
         ))}
 
+      {definition.type === PropertyType.Formula && (
+        <FormulaField
+          key={definition.formula ?? ""}
+          definition={definition}
+          definitions={collection.propertyDefinitions}
+          onSave={(formula) => save({ formula })}
+        />
+      )}
+
+      {definition.type === PropertyType.UniqueId && (
+        <Field>
+          <FieldLabel htmlFor={`prefix-${definition.id}`}>
+            {t("Prefix")}
+          </FieldLabel>
+          <TextField
+            id={`prefix-${definition.id}`}
+            type="text"
+            defaultValue={definition.prefix ?? ""}
+            placeholder={t("For example DOC")}
+            maxLength={PropertyValidation.maxPrefixLength}
+            onBlur={(event) => {
+              const prefix = event.currentTarget.value
+                .replace(/[^A-Za-z0-9_-]/g, "")
+                .slice(0, PropertyValidation.maxPrefixLength);
+              event.currentTarget.value = prefix;
+              if (prefix !== (definition.prefix ?? "")) {
+                void save({ prefix });
+              }
+            }}
+          />
+        </Field>
+      )}
+
       <Button
         neutral
         danger={confirmDelete}
@@ -276,6 +313,65 @@ export const PropertySettings = observer(function PropertySettings_({
     </Flex>
   );
 });
+
+interface FormulaFieldProps {
+  /** The formula property. */
+  definition: PropertyDefinition;
+  /** The properties that the formula can refer to. */
+  definitions: PropertyDefinition[];
+  /** Saves the expression. */
+  onSave: (formula: string) => void;
+}
+
+/** The expression of a formula property, checked as it is typed. */
+function FormulaField({ definition, definitions, onSave }: FormulaFieldProps) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = React.useState(definition.formula ?? "");
+  const names = new Set(
+    definitions
+      .filter((item) => item.id !== definition.id)
+      .map((item) => item.name.toLowerCase())
+  );
+
+  // Only the syntax and the property names are checked here, so every
+  // property reads as empty.
+  const check = evaluatePropertyFormula(draft, (name) =>
+    names.has(name.trim().toLowerCase()) || name.toLowerCase() === "title"
+      ? null
+      : undefined
+  );
+  const problem = !check.ok && check.kind !== "value";
+
+  return (
+    <Field>
+      <FieldLabel htmlFor={`formula-${definition.id}`}>
+        {t("Formula")}
+      </FieldLabel>
+      <FormulaInput
+        id={`formula-${definition.id}`}
+        value={draft}
+        rows={3}
+        spellCheck={false}
+        placeholder={'prop("Price") * prop("Quantity")'}
+        maxLength={PropertyValidation.maxFormulaLength}
+        aria-invalid={problem}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={() => {
+          if (draft !== (definition.formula ?? "")) {
+            onSave(draft);
+          }
+        }}
+      />
+      <Text type={problem ? "danger" : "tertiary"} size="xsmall">
+        {!check.ok && problem
+          ? check.message
+          : t(
+              'Use prop("Name") to read a property. Functions include if, concat, round, min, max and days.'
+            )}
+      </Text>
+    </Field>
+  );
+}
 
 interface NewProps {
   /** The collection to add the property to. */
@@ -396,6 +492,27 @@ const TextField = styled.input`
 
   &:focus {
     border-color: ${s("inputBorderFocused")};
+  }
+`;
+
+const FormulaInput = styled.textarea`
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid ${s("inputBorder")};
+  border-radius: 4px;
+  background: ${s("background")};
+  color: ${s("text")};
+  font-family: ${s("fontFamilyMono")};
+  font-size: 13px;
+  resize: vertical;
+
+  &:focus {
+    border-color: ${s("inputBorderFocused")};
+    outline: none;
+  }
+
+  &[aria-invalid="true"] {
+    border-color: ${s("danger")};
   }
 `;
 

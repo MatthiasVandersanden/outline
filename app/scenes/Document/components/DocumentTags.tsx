@@ -20,6 +20,7 @@ import {
 } from "~/components/primitives/Popover";
 import useStores from "~/hooks/useStores";
 import { tagPath } from "~/utils/routeHelpers";
+import Tooltip from "~/components/Tooltip";
 
 /** The most suggestions shown in the tag editor. */
 const maxSuggestions = 8;
@@ -143,12 +144,14 @@ export const DocumentTags = observer(function DocumentTags_({
       ))}
       {canUpdate && (
         <Popover open={open} onOpenChange={handleOpenChange}>
-          <PopoverTrigger>
-            <AddButton $empty={!tags.length} aria-label={t("Edit tags")}>
-              <PlusIcon size={18} />
-              {!tags.length && t("Add tag")}
-            </AddButton>
-          </PopoverTrigger>
+          <Tooltip content={t("Edit tags")}>
+            <PopoverTrigger>
+              <AddButton $empty={!tags.length} aria-label={t("Edit tags")}>
+                <PlusIcon size={18} />
+                {!tags.length && t("Add tag")}
+              </AddButton>
+            </PopoverTrigger>
+          </Tooltip>
           <PopoverContent
             aria-label={t("Tags")}
             width={260}
@@ -161,12 +164,14 @@ export const DocumentTags = observer(function DocumentTags_({
                   {tags.map((tag) => (
                     <Removable key={tag}>
                       #{tag}
-                      <RemoveButton
-                        aria-label={t("Remove tag {{ tag }}", { tag })}
-                        onClick={() => handleRemove(tag)}
-                      >
-                        <CloseIcon size={14} />
-                      </RemoveButton>
+                      <Tooltip content={t("Remove tag")}>
+                        <RemoveButton
+                          aria-label={t("Remove tag {{ tag }}", { tag })}
+                          onClick={() => handleRemove(tag)}
+                        >
+                          <CloseIcon size={14} />
+                        </RemoveButton>
+                      </Tooltip>
                     </Removable>
                   ))}
                 </Flex>

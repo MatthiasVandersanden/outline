@@ -27,6 +27,11 @@ export class PaymentRequiredError extends Error {
   name = "PaymentRequiredError";
 }
 
+/** Error thrown when a public share needs its password before it is served. */
+export class SharePasswordRequiredError extends Error {
+  name = "SharePasswordRequiredError";
+}
+
 /** Error thrown when a request is made while the client is offline. */
 export class OfflineError extends Error {
   name = "OfflineError";

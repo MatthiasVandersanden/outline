@@ -2,6 +2,7 @@ import { action, computed, makeObservable, observable } from "mobx";
 import type { PropsWithChildren } from "react";
 import { createContext, useContext, useMemo } from "react";
 import type { Node } from "prosemirror-model";
+import { hasSuggestions } from "@shared/editor/lib/suggestions";
 import { ProsemirrorHelper } from "@shared/utils/ProsemirrorHelper";
 import type { Heading } from "@shared/utils/ProsemirrorHelper";
 import type { TextStats } from "~/hooks/useTextStats";
@@ -25,6 +26,10 @@ class DocumentContext {
   /** The ID of the currently focused comment, or null if no comment is focused */
   @observable
   focusedCommentId: string | null = null;
+
+  /** Whether edits are recorded as suggestions and not applied directly */
+  @observable
+  isSuggesting = false;
 
   /** Whether the editor has been initialized */
   @observable
@@ -68,11 +73,18 @@ class DocumentContext {
     );
   }
 
+  /** Whether the document in the editor has suggested changes */
+  @computed
+  get hasSuggestions() {
+    return this.editorDoc ? hasSuggestions(this.editorDoc) : false;
+  }
+
   @action
   setDocument = (document: Document) => {
     // Reset the focused comment when navigating between documents
     if (this.document && this.document.id !== document.id) {
       this.focusedCommentId = null;
+      this.isSuggesting = false;
     }
     this.document = document;
     this.updateState();
@@ -87,6 +99,11 @@ class DocumentContext {
   @action
   setEditorInitialized = (initialized: boolean) => {
     this.isEditorInitialized = initialized;
+  };
+
+  @action
+  setSuggesting = (suggesting: boolean) => {
+    this.isSuggesting = suggesting;
   };
 
   @action

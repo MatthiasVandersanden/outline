@@ -277,6 +277,18 @@ export class EditorStyleHelper {
   /** Synced block */
   static readonly syncedBlock = "synced-block";
 
+  /** Content that is suggested to be added */
+  static readonly suggestionInsertion = "suggestion-insertion";
+
+  /** Content that is suggested to be removed */
+  static readonly suggestionDeletion = "suggestion-deletion";
+
+  /** Bookmark block, also the prefix of the classes of its parts */
+  static readonly bookmark = "bookmark-card";
+
+  /** Button block */
+  static readonly button = "button-block";
+
   /** Table cell that holds a formula, showing its result */
   static readonly tableFormula = "table-formula";
 

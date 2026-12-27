@@ -37,6 +37,7 @@ export default class Database extends Node {
     return {
       attrs: {
         scope: { default: DatabaseScope.Children },
+        sourceId: { default: undefined },
         views: { default: [] },
       },
       group: "block",

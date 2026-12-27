@@ -12,16 +12,22 @@ import type {
   PropertyValue,
 } from "@shared/types";
 import { PropertyType } from "@shared/types";
-import { isUrlValue } from "@shared/utils/properties";
+import {
+  formatLocation,
+  isUrlValue,
+  parseLocation,
+} from "@shared/utils/properties";
 import { PropertyValidation } from "@shared/validations";
 import { Avatar, AvatarSize } from "~/components/Avatar";
 import NudeButton from "~/components/NudeButton";
+import Time from "~/components/Time";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "~/components/primitives/Popover";
 import useStores from "~/hooks/useStores";
+import Tooltip from "~/components/Tooltip";
 
 /** The most search results shown in a user or document picker. */
 const maxResults = 8;
@@ -29,7 +35,10 @@ const maxResults = 8;
 interface Props {
   /** The definition of the property. */
   definition: PropertyDefinition;
-  /** The current value. */
+  /**
+   * The current value. For a calculated property this is the calculated
+   * value, see `propertyValueOf`.
+   */
   value: PropertyValue | undefined;
   /** Called with the new value, null clears the property. */
   onChange: (value: PropertyValue) => void;
@@ -37,8 +46,6 @@ interface Props {
   readOnly?: boolean;
   /** Adds an option to the property, if the user may. */
   onCreateOption?: (name: string) => Promise<PropertyOption | undefined>;
-  /** The calculated value of a rollup property. */
-  rollupValue?: number | string | null;
   /** The text shown when there is no value. */
   placeholder?: string;
   /** Whether numbers align to the end, as in a table column. */
@@ -58,7 +65,6 @@ export const PropertyValueEditor = observer(function PropertyValueEditor_({
   onChange,
   readOnly = false,
   onCreateOption,
-  rollupValue,
   placeholder,
   alignNumbers = false,
 }: Props) {
@@ -78,6 +84,9 @@ export const PropertyValueEditor = observer(function PropertyValueEditor_({
       );
 
     case PropertyType.Date:
+      if (readOnly) {
+        return <Static>{formatDay(value)}</Static>;
+      }
       return (
         <DateInput
           type="date"
@@ -112,6 +121,65 @@ export const PropertyValueEditor = observer(function PropertyValueEditor_({
         />
       );
 
+    case PropertyType.CreatedBy:
+    case PropertyType.UpdatedBy:
+      return (
+        <UserPicker
+          definition={definition}
+          value={value}
+          onChange={onChange}
+          readOnly
+          placeholder=""
+        />
+      );
+
+    case PropertyType.Location:
+      if (readOnly) {
+        return <Static>{formatPlace(value)}</Static>;
+      }
+      return (
+        <TextValue
+          definition={definition}
+          value={value}
+          onChange={onChange}
+          placeholder={empty}
+        />
+      );
+
+    case PropertyType.CreatedAt:
+    case PropertyType.UpdatedAt:
+      return (
+        <Static>
+          {typeof value === "string" && <Time dateTime={value} addSuffix />}
+        </Static>
+      );
+
+    case PropertyType.UniqueId:
+      return (
+        <Static title={t("Assigned automatically")}>
+          {typeof value === "number"
+            ? `${definition.prefix ? `${definition.prefix}-` : ""}${value}`
+            : ""}
+        </Static>
+      );
+
+    case PropertyType.Formula:
+      return typeof value === "boolean" ? (
+        <Checkbox
+          type="checkbox"
+          aria-label={definition.name}
+          checked={value}
+          disabled
+        />
+      ) : (
+        <Static
+          title={t("Calculated by a formula")}
+          $end={alignNumbers && typeof value === "number"}
+        >
+          {typeof value === "number" ? formatNumber(value) : (value ?? "")}
+        </Static>
+      );
+
     case PropertyType.Relation:
       return (
         <RelationPicker
@@ -127,13 +195,9 @@ export const PropertyValueEditor = observer(function PropertyValueEditor_({
       return (
         <Static
           title={t("Calculated from the related documents")}
-          $end={alignNumbers && typeof rollupValue === "number"}
+          $end={alignNumbers && typeof value === "number"}
         >
-          {rollupValue === null || rollupValue === undefined
-            ? ""
-            : typeof rollupValue === "number"
-              ? formatNumber(rollupValue)
-              : rollupValue}
+          {typeof value === "number" ? formatNumber(value) : (value ?? "")}
         </Static>
       );
 
@@ -175,6 +239,26 @@ type PickerProps = Pick<
   placeholder: string;
 };
 
+/** A stored day, such as 2026-12-05, as the reader writes dates. */
+function formatDay(value: PropertyValue | undefined): string {
+  if (typeof value !== "string" || !value) {
+    return "";
+  }
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+/** A stored place by its name, or by its coordinates when it has none. */
+function formatPlace(value: PropertyValue | undefined): string {
+  const location = parseLocation(value);
+  if (!location) {
+    return "";
+  }
+  return location.name || `${location.lat}, ${location.lng}`;
+}
+
 /** An input for text, number and link values, saved on blur or Enter. */
 function TextValue({
   definition,
@@ -194,6 +278,7 @@ function TextValue({
   const discard = React.useRef(false);
   const isNumber = definition.type === PropertyType.Number;
   const isUrl = definition.type === PropertyType.Url;
+  const isLocation = definition.type === PropertyType.Location;
 
   const commit = () => {
     setEditing(false);
@@ -220,6 +305,21 @@ function TextValue({
         return;
       }
       onChange(number);
+      return;
+    }
+    if (isLocation) {
+      const location = parseLocation(text);
+      if (!location) {
+        toast.error(
+          t(
+            "{{ name }} must be a latitude and a longitude, such as 52.37,4.9 Amsterdam.",
+            definition
+          )
+        );
+        setDraft(stored);
+        return;
+      }
+      onChange(formatLocation(location));
       return;
     }
     if (isUrl && !isUrlValue(text)) {
@@ -268,14 +368,16 @@ function TextValue({
         onKeyDown={handleKeyDown}
       />
       {isUrl && stored && isUrlValue(stored) && (
-        <OpenLink
-          href={stored}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={t("Open link")}
-        >
-          <OpenIcon size={16} />
-        </OpenLink>
+        <Tooltip content={t("Open link")}>
+          <OpenLink
+            href={stored}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t("Open link")}
+          >
+            <OpenIcon size={16} />
+          </OpenLink>
+        </Tooltip>
       )}
     </TextWrapper>
   );

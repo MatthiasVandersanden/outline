@@ -4,6 +4,8 @@ import {
   CaretDownIcon,
   CaseSensitiveIcon,
   CheckboxIcon,
+  ClockIcon,
+  GlobeIcon,
   GoToIcon,
   HashtagIcon,
   LinkIcon,
@@ -37,6 +39,13 @@ export function usePropertyTypeNames(): Record<PropertyType, string> {
       [PropertyType.User]: t("Person"),
       [PropertyType.Relation]: t("Relation"),
       [PropertyType.Rollup]: t("Rollup"),
+      [PropertyType.Formula]: t("Formula"),
+      [PropertyType.UniqueId]: t("ID"),
+      [PropertyType.Location]: t("Place"),
+      [PropertyType.CreatedBy]: t("Created by"),
+      [PropertyType.UpdatedBy]: t("Last edited by"),
+      [PropertyType.CreatedAt]: t("Created time"),
+      [PropertyType.UpdatedAt]: t("Last edited time"),
     }),
     [t]
   );
@@ -96,7 +105,18 @@ export function PropertyTypeIcon({ type, size = 18 }: IconProps) {
     case PropertyType.Relation:
       return <GoToIcon size={size} />;
     case PropertyType.Rollup:
+    case PropertyType.Formula:
       return <MathIcon size={size} />;
+    case PropertyType.UniqueId:
+      return <HashtagIcon size={size} />;
+    case PropertyType.Location:
+      return <GlobeIcon size={size} />;
+    case PropertyType.CreatedBy:
+    case PropertyType.UpdatedBy:
+      return <UserIcon size={size} />;
+    case PropertyType.CreatedAt:
+    case PropertyType.UpdatedAt:
+      return <ClockIcon size={size} />;
     default:
       return <CaseSensitiveIcon size={size} />;
   }

@@ -20,6 +20,7 @@ import {
   RateLimitExceededError,
   RequestError,
   ServiceUnavailableError,
+  SharePasswordRequiredError,
   UnprocessableEntityError,
   UpdateRequiredError,
 } from "./errors";
@@ -46,6 +47,65 @@ export type UnauthorizedReason = "unauthorized" | "user_suspended";
 
 /** Handler invoked when a request is rejected as unauthenticated. */
 type UnauthorizedHandler = (reason: UnauthorizedReason) => void | Promise<void>;
+
+/**
+ * Follows whether the server can be reached, and keeps the responses of
+ * read-only requests so that they can be served while it cannot. The handler
+ * decides which requests it keeps.
+ */
+export interface OfflineHandler {
+  /** Whether the server is believed to be unreachable. */
+  readonly isOffline: boolean;
+  /** Called when the server answered a request, whatever the status. */
+  handleReachable(): void;
+  /** Called when a request failed without an answer from the server. */
+  handleUnreachable(): void;
+  /**
+   * Reads the kept response of a request.
+   *
+   * @param path the path of the API endpoint.
+   * @param data the parameters of the request.
+   * @returns the response, or undefined if none is kept.
+   */
+  read(path: string, data: JSONObject | undefined): Promise<unknown>;
+  /**
+   * Keeps the successful response of a request.
+   *
+   * @param path the path of the API endpoint.
+   * @param data the parameters of the request.
+   * @param response the parsed response.
+   */
+  store(path: string, data: JSONObject | undefined, response: unknown): void;
+  /**
+   * Removes the kept response of a request the user may no longer make.
+   *
+   * @param path the path of the API endpoint.
+   * @param data the parameters of the request.
+   */
+  forget(path: string, data: JSONObject | undefined): void;
+}
+
+/** The statuses that a proxy answers with when the app cannot be reached. */
+const gatewayStatuses = new Set([502, 503, 504]);
+
+/**
+ * Reads the kept response of a request as the type that the request returns.
+ * The response was stored from the same request, so it has the same shape.
+ *
+ * @param offline the handler that keeps the responses.
+ * @param path the path of the API endpoint.
+ * @param data the parameters of the request.
+ * @returns the response, or undefined if none is kept.
+ */
+async function readOffline<T>(
+  offline: OfflineHandler,
+  path: string,
+  data: JSONObject | undefined
+): Promise<T | undefined> {
+  // The one place where a kept response gets the type of its request, in
+  // the same way as the parsed JSON of a response from the network.
+  return (await offline.read(path, data)) as T | undefined;
+}
 
 interface FetchOptions {
   download?: boolean;
@@ -93,6 +153,8 @@ class ApiClient {
 
   private onUnauthorized?: UnauthorizedHandler;
 
+  private offline?: OfflineHandler;
+
   constructor(options: Options = {}) {
     this.baseUrl = options.baseUrl || "/api";
   }
@@ -119,6 +181,16 @@ class ApiClient {
   };
 
   /**
+   * Registers the handler that follows whether the server is reachable and
+   * that serves read-only requests while it is not.
+   *
+   * @param handler the handler, or undefined to remove it.
+   */
+  setOfflineHandler = (handler: OfflineHandler | undefined) => {
+    this.offline = handler;
+  };
+
+  /**
    * Performs an HTTP request against the API, handling serialization, headers,
    * CSRF, retries, and error mapping.
    *
@@ -141,6 +213,30 @@ class ApiClient {
     let modifiedPath: string | undefined;
     let urlToFetch: string;
     let isJson = false;
+
+    // Only requests to our own API say whether the server is reachable.
+    const offline =
+      !options.baseUrl && path.startsWith("/") ? this.offline : undefined;
+
+    // Only plain requests can be answered from the offline cache. Public
+    // shares are left out, as anonymous visitors have no cache.
+    const offlineData =
+      offline &&
+      method === "POST" &&
+      !this.shareId &&
+      !options.download &&
+      !(data instanceof FormData)
+        ? { data }
+        : undefined;
+
+    // While the server is known to be unreachable, answer from the cache
+    // without waiting for the request and its retries to fail.
+    if (offlineData && offline?.isOffline) {
+      const cached = await readOffline<T>(offline, path, offlineData.data);
+      if (cached !== undefined) {
+        return cached;
+      }
+    }
 
     if (this.shareId) {
       if (data instanceof FormData) {
@@ -226,7 +322,7 @@ class ApiClient {
 
     try {
       response = await (
-        options?.retry === false
+        options?.retry === false || offline?.isOffline
           ? fetchWithFreshCsrfToken
           : retry(fetchWithFreshCsrfToken)
       )(urlToFetch, {
@@ -239,11 +335,26 @@ class ApiClient {
         keepalive: options.keepalive,
       });
     } catch (_err) {
+      offline?.handleUnreachable();
+
+      if (offline && offlineData) {
+        const cached = await readOffline<T>(offline, path, offlineData.data);
+        if (cached !== undefined) {
+          return cached;
+        }
+      }
+
       if (window.navigator.onLine) {
         throw new NetworkError("A network error occurred, try again?");
       } else {
         throw new OfflineError("No internet connection available");
       }
+    }
+
+    // A gateway that cannot reach the app answers for it, which says nothing
+    // about whether the app is reachable.
+    if (!gatewayStatuses.has(response.status)) {
+      offline?.handleReachable();
     }
 
     const timeEnd = window.performance.now();
@@ -259,7 +370,16 @@ class ApiClient {
     } else if (success && response.status === 204) {
       return undefined as T;
     } else if (success) {
-      return response.json();
+      const json = await response.json();
+      if (offlineData) {
+        offline?.store(path, offlineData.data, json);
+      }
+      return json;
+    }
+
+    // The user may no longer read this, so it must not be served offline.
+    if (offlineData && (response.status === 403 || response.status === 404)) {
+      offline?.forget(path, offlineData.data);
     }
 
     // The gateway or an upstream proxy failed before the app could respond; the
@@ -365,6 +485,10 @@ class ApiClient {
         return new AuthorizationError(
           "CSRF token invalid, please try reloading."
         );
+      }
+
+      if (code === "share_password_required") {
+        return new SharePasswordRequiredError(message);
       }
 
       return new AuthorizationError(message);

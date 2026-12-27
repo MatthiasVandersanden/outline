@@ -11,7 +11,7 @@ import {
   TextEditMode,
   SortFilter,
 } from "@shared/types";
-import { coverMaxLength, parseCover } from "@shared/utils/cover";
+import { coverMaxLength, isSignedCover, parseCover } from "@shared/utils/cover";
 import {
   DeprecationValidation,
   DocumentValidation,
@@ -448,7 +448,7 @@ export const DocumentsUpdateSchema = BaseSchema.extend({
     coverImage: z
       .string()
       .max(coverMaxLength)
-      .refine((value) => !!parseCover(value), {
+      .refine((value) => !!parseCover(value) && !isSignedCover(value), {
         message:
           "coverImage must be a color, an attachment, or an HTTPS image URL",
       })
@@ -579,6 +579,26 @@ export const DocumentsReactionSchema = BaseSchema.extend({
 });
 
 export type DocumentsReactionReq = z.infer<typeof DocumentsReactionSchema>;
+
+export const DocumentsVerifySchema = BaseSchema.extend({
+  body: BaseIdSchema.extend({
+    /** When the verification expires. Null or left out means it does not. */
+    expiresAt: z.coerce
+      .date()
+      .refine((value) => value > new Date(), {
+        error: "expiresAt must be in the future",
+      })
+      .nullish(),
+  }),
+});
+
+export type DocumentsVerifyReq = z.infer<typeof DocumentsVerifySchema>;
+
+export const DocumentsUnverifySchema = BaseSchema.extend({
+  body: BaseIdSchema,
+});
+
+export type DocumentsUnverifyReq = z.infer<typeof DocumentsUnverifySchema>;
 
 export const DocumentsMoveSchema = BaseSchema.extend({
   body: BaseIdSchema.extend({

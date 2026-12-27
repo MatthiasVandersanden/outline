@@ -25,13 +25,18 @@ import useRequest from "~/hooks/useRequest";
 import useStores from "~/hooks/useStores";
 import { Theme } from "~/stores/UiStore";
 import { client } from "~/utils/ApiClient";
-import { AuthorizationError, OfflineError } from "~/utils/errors";
+import {
+  AuthorizationError,
+  OfflineError,
+  SharePasswordRequiredError,
+} from "~/utils/errors";
 import isCloudHosted from "~/utils/isCloudHosted";
 import { changeLanguage, detectLanguage } from "~/utils/language";
 import Loading from "../Document/components/Loading";
 import ErrorOffline from "../Errors/ErrorOffline";
 import { Collection as CollectionScene } from "./Collection";
 import { Document as DocumentScene } from "./Document";
+import { PasswordGate } from "./PasswordGate";
 import DelayedMount from "~/components/DelayedMount";
 import lazyWithRetry from "@shared/utils/lazyWithRetry";
 import { ShareContext } from "@shared/hooks/useShare";
@@ -209,6 +214,9 @@ function SharedScene() {
   if (error) {
     if (error instanceof OfflineError) {
       return <ErrorOffline />;
+    }
+    if (error instanceof SharePasswordRequiredError) {
+      return <PasswordGate shareId={shareId} onUnlock={request} />;
     }
     if (error instanceof AuthorizationError) {
       setPostLoginPath(location.pathname);

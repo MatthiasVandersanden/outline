@@ -25,6 +25,7 @@ import useRequest from "~/hooks/useRequest";
 import useStores from "~/hooks/useStores";
 import { MenuSeparator } from "~/components/primitives/components/Menu";
 import { useDocumentMenuAction } from "~/hooks/useDocumentMenuAction";
+import type { SuggestionResolution } from "@shared/editor/lib/suggestions";
 
 type Props = {
   /** Document for which the menu is to be shown */
@@ -43,6 +44,8 @@ type Props = {
   onSelectTemplate?: (template: Template) => void;
   /** Invoked when the "Rename" menu item is clicked */
   onRename?: () => void;
+  /** Invoked to accept or reject all suggestions, if the document has any */
+  onResolveSuggestions?: (resolution: SuggestionResolution) => void;
   /** Invoked when menu is opened */
   onOpen?: () => void;
   /** Invoked when menu is closed */
@@ -60,6 +63,7 @@ function DocumentMenu({
   onOpen,
   onClose,
   onFindAndReplace,
+  onResolveSuggestions,
 }: Props) {
   const { t } = useTranslation();
   const user = useCurrentUser();
@@ -130,6 +134,7 @@ function DocumentMenu({
     isViewing: showDisplayOptions,
     onFindAndReplace,
     onRename,
+    onResolveSuggestions,
     onSelectTemplate,
   });
 

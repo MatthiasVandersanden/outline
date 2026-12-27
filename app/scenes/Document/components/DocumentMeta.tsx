@@ -29,6 +29,7 @@ import usePolicy from "~/hooks/usePolicy";
 import useStores from "~/hooks/useStores";
 import { documentPath } from "~/utils/routeHelpers";
 import { DocumentComments, DocumentHistory } from "../hooks/useDocumentSidebar";
+import { DocumentVerification } from "./DocumentVerification";
 
 type Props = {
   /* The document to display meta data for */
@@ -94,6 +95,9 @@ function TitleDocumentMeta({ to, document, revision, rtl, ...rest }: Props) {
       $rtl={rtl}
       {...rest}
     >
+      {"verificationState" in document && (
+        <DocumentVerification document={document} />
+      )}
       {"isLocked" in document && document.isLocked && (
         <>
           <Separator />

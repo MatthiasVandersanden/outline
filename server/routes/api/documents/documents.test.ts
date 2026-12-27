@@ -19,6 +19,7 @@ import {
   UserRole,
 } from "@shared/types";
 import type { PropertyDefinition } from "@shared/types";
+import { parseCover } from "@shared/utils/cover";
 import { TextHelper } from "@shared/utils/TextHelper";
 import { DeprecationValidation, DocumentValidation } from "@shared/validations";
 import { APIUpdateExtension } from "@server/collaboration/APIUpdateExtension";
@@ -11819,5 +11820,275 @@ describe("#documents properties", () => {
       });
       expect(res.status).toEqual(400);
     }
+  });
+});
+
+describe("#documents.verify", () => {
+  it("should require authentication", async () => {
+    const document = await buildDocument();
+    const res = await server.post("/api/documents.verify", {
+      body: { id: document.id },
+    });
+    expect(res.status).toEqual(401);
+  });
+
+  it("should verify without changing the edit state", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    const { updatedAt, revisionCount, collaboratorIds } = document;
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    const res = await server.post("/api/documents.verify", user, {
+      body: { id: document.id, expiresAt: expiresAt.toISOString() },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.verifiedAt).toBeTruthy();
+    expect(body.data.verifiedBy.id).toEqual(user.id);
+    expect(body.data.verificationExpiresAt).toEqual(expiresAt.toISOString());
+
+    await document.reload();
+    expect(document.verifiedById).toEqual(user.id);
+    expect(document.verificationExpiresAt).toEqual(expiresAt);
+    expect(document.isVerified).toBe(true);
+    expect(document.updatedAt).toEqual(updatedAt);
+    expect(document.revisionCount).toEqual(revisionCount);
+    expect(document.collaboratorIds).toEqual(collaboratorIds);
+
+    const info = await server.post("/api/documents.info", user, {
+      body: { id: document.id },
+    });
+    const infoBody = await info.json();
+    expect(infoBody.data.verifiedBy.id).toEqual(user.id);
+    expect(infoBody.policies[0].abilities.verify).toBeTruthy();
+  });
+
+  it("should verify without an expiry", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const res = await server.post("/api/documents.verify", user, {
+      body: { id: document.id },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.verificationExpiresAt).toBeNull();
+  });
+
+  it("should replace the verifier and reset the expiry notification", async () => {
+    const user = await buildUser();
+    const other = await buildUser({ teamId: user.teamId });
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    await Document.unscoped().update(
+      {
+        verifiedAt: new Date(),
+        verifiedById: user.id,
+        verificationExpiryNotifiedAt: new Date(),
+      },
+      { where: { id: document.id }, hooks: false, silent: true }
+    );
+
+    const res = await server.post("/api/documents.verify", other, {
+      body: { id: document.id },
+    });
+    expect(res.status).toEqual(200);
+
+    await document.reload();
+    expect(document.verifiedById).toEqual(other.id);
+    expect(document.verificationExpiryNotifiedAt).toBeNull();
+  });
+
+  it("should reject an expiry in the past", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const res = await server.post("/api/documents.verify", user, {
+      body: { id: document.id, expiresAt: new Date(0).toISOString() },
+    });
+    expect(res.status).toEqual(400);
+  });
+
+  it("should not allow a viewer to verify", async () => {
+    const user = await buildUser();
+    const viewer = await buildViewer({ teamId: user.teamId });
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const res = await server.post("/api/documents.verify", viewer, {
+      body: { id: document.id },
+    });
+    expect(res.status).toEqual(403);
+  });
+
+  it("should not allow a user of another team to verify", async () => {
+    const document = await buildDocument();
+    const user = await buildUser();
+
+    const res = await server.post("/api/documents.verify", user, {
+      body: { id: document.id },
+    });
+    expect(res.status).toEqual(403);
+  });
+
+  it("should not verify a draft", async () => {
+    const user = await buildUser();
+    const document = await buildDraftDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const res = await server.post("/api/documents.verify", user, {
+      body: { id: document.id },
+    });
+    expect(res.status).toEqual(403);
+  });
+
+  it("should not present the verification on a public share", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    const share = await buildShare({
+      documentId: document.id,
+      teamId: user.teamId,
+      userId: user.id,
+    });
+    await server.post("/api/documents.verify", user, {
+      body: { id: document.id },
+    });
+
+    const res = await server.post("/api/documents.info", {
+      body: { id: document.id, shareId: share.id },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.verifiedBy).toBeUndefined();
+    expect(body.data.verifiedAt).toBeUndefined();
+  });
+});
+
+describe("#documents.unverify", () => {
+  it("should require authentication", async () => {
+    const document = await buildDocument();
+    const res = await server.post("/api/documents.unverify", {
+      body: { id: document.id },
+    });
+    expect(res.status).toEqual(401);
+  });
+
+  it("should remove the verification", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    await server.post("/api/documents.verify", user, {
+      body: { id: document.id },
+    });
+
+    const res = await server.post("/api/documents.unverify", user, {
+      body: { id: document.id },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.verifiedAt).toBeNull();
+    expect(body.data.verifiedBy).toBeNull();
+
+    await document.reload();
+    expect(document.verifiedAt).toBeNull();
+    expect(document.verifiedById).toBeNull();
+    expect(document.isVerified).toBe(false);
+  });
+
+  it("should not allow a viewer to remove the verification", async () => {
+    const user = await buildUser();
+    const viewer = await buildViewer({ teamId: user.teamId });
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    await server.post("/api/documents.verify", user, {
+      body: { id: document.id },
+    });
+
+    const res = await server.post("/api/documents.unverify", viewer, {
+      body: { id: document.id },
+    });
+    expect(res.status).toEqual(403);
+
+    await document.reload();
+    expect(document.verifiedAt).not.toBeNull();
+  });
+});
+
+describe("#documents.duplicate verification", () => {
+  it("should not copy the verification to the duplicate", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    await server.post("/api/documents.verify", user, {
+      body: { id: document.id },
+    });
+
+    const res = await server.post("/api/documents.duplicate", user, {
+      body: { id: document.id },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.documents[0].verifiedAt).toBeNull();
+    expect(body.data.documents[0].verifiedBy).toBeNull();
+  });
+});
+
+describe("#documents.info cover on a public share", () => {
+  it("should present an attachment cover as a signed path that can be displayed but not stored", async () => {
+    const user = await buildUser();
+    const attachment = await buildAttachment({
+      teamId: user.teamId,
+      userId: user.id,
+    });
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      coverImage: `/api/attachments.redirect?id=${attachment.id}`,
+    });
+    const share = await buildShare({
+      documentId: document.id,
+      teamId: user.teamId,
+      userId: user.id,
+    });
+
+    const res = await server.post("/api/documents.info", {
+      body: { id: document.id, shareId: share.id },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.coverImage).toMatch(/^\/api\/files\.get\?sig=[\w.-]+$/);
+    expect(parseCover(body.data.coverImage)).toEqual({
+      type: "image",
+      url: body.data.coverImage,
+    });
+
+    const stored = await server.post("/api/documents.update", user, {
+      body: { id: document.id, coverImage: body.data.coverImage },
+    });
+    expect(stored.status).toEqual(400);
   });
 });

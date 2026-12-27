@@ -1,5 +1,5 @@
 import { observer } from "mobx-react";
-import { PlusIcon, SettingsIcon } from "outline-icons";
+import { LightningIcon, PlusIcon, SettingsIcon } from "outline-icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -8,45 +8,57 @@ import { v4 as uuidv4 } from "uuid";
 import { EditorStyleHelper } from "@shared/editor/styles/EditorStyleHelper";
 import type { ComponentProps } from "@shared/editor/types";
 import { s } from "@shared/styles";
-import type {
-  DatabaseView,
-  PropertyDefinition,
-  PropertyValues,
-} from "@shared/types";
+import type { DatabaseView, PropertyDefinition } from "@shared/types";
 import { DatabaseViewType, PropertyType } from "@shared/types";
-import { ProsemirrorDataHelper } from "@shared/utils/ProsemirrorDataHelper";
 import type { DatabaseAttrs } from "@shared/utils/database";
-import {
-  DatabaseScope,
-  createView,
-  sanitizeDatabaseAttrs,
-} from "@shared/utils/database";
+import { createView, sanitizeDatabaseAttrs } from "@shared/utils/database";
 import { applyView } from "@shared/utils/properties";
 import { PropertyValidation } from "@shared/validations";
+import { AutomationsDialog } from "~/components/Automations/AutomationsDialog";
 import NudeButton from "~/components/NudeButton";
-import { rollupValueFor } from "~/components/Properties/propertyTypes";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "~/components/primitives/Popover";
 import useStores from "~/hooks/useStores";
+import Tooltip from "~/components/Tooltip";
+import { BoardLayout } from "./BoardLayout";
+import { CalendarLayout } from "./CalendarLayout";
+import { TimelineLayout } from "./TimelineLayout";
+import { ChartLayout } from "./ChartLayout";
+import { FeedLayout } from "./FeedLayout";
 import { FormLayout, GalleryLayout, ListLayout, TableLayout } from "./Layouts";
+import { MapLayout } from "./MapLayout";
+import { NewRowMenu } from "./NewRowMenu";
 import type { Choice } from "./ViewControls";
 import {
   FiltersEditor,
   PropertiesEditor,
   SortsEditor,
   ViewSettings,
+  ViewTypeIcon,
   useViewTypeNames,
 } from "./ViewControls";
-import type { LayoutProps, Row } from "./types";
+import type { LayoutProps } from "./types";
+import { useDatabaseRows } from "./useDatabaseRows";
 
-/** The documents loaded for one block, in pages of `pageSize`. */
-const maxPages = 5;
-const pageSize = 100;
+/** The layout component of each kind of view. */
+const layouts: Record<DatabaseViewType, React.ComponentType<LayoutProps>> = {
+  [DatabaseViewType.Table]: TableLayout,
+  [DatabaseViewType.List]: ListLayout,
+  [DatabaseViewType.Gallery]: GalleryLayout,
+  [DatabaseViewType.Form]: FormLayout,
+  [DatabaseViewType.Board]: BoardLayout,
+  [DatabaseViewType.Calendar]: CalendarLayout,
+  [DatabaseViewType.Timeline]: TimelineLayout,
+  [DatabaseViewType.Chart]: ChartLayout,
+  [DatabaseViewType.Feed]: FeedLayout,
+  [DatabaseViewType.Map]: MapLayout,
+};
 
-const emptyDefinitions: PropertyDefinition[] = [];
+/** The related documents fetched at once for the rollups of a block. */
+const maxRelatedFetched = 100;
 
 type Props = ComponentProps & {
   /** The id of the document that the editor displays, if any. */
@@ -54,9 +66,10 @@ type Props = ComponentProps & {
 };
 
 /**
- * A database block: the documents nested in the current document, or all
- * documents of its collection, as rows with their properties. Each saved
- * view has its own layout, filters, sorts and visible properties.
+ * A database block: the documents nested in the current document, in another
+ * document (a linked view) or all documents of the collection, as rows with
+ * their properties. Each saved view has its own layout, filters, sorts,
+ * grouping and visible properties.
  *
  * Changes to the views are stored in the block when the editor is editable.
  * A reader can still switch, filter and sort, which is then not saved.
@@ -73,7 +86,7 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
   documentId,
 }: Props) {
   const { t } = useTranslation();
-  const { documents, collections, policies, users } = useStores();
+  const { documents, policies, users, dialogs } = useStores();
   const typeNames = useViewTypeNames();
   const stored = React.useMemo(
     () => sanitizeDatabaseAttrs(node.attrs),
@@ -86,13 +99,17 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
   const activeView =
     attrs.views.find((item) => item.id === activeId) ?? attrs.views[0];
 
-  const document = documentId ? documents.get(documentId) : undefined;
-  const collectionId = document?.collectionId ?? undefined;
-  const collection = collectionId ? collections.get(collectionId) : undefined;
+  const {
+    collection,
+    definitions,
+    rows,
+    isSourceMissing,
+    childRows,
+    createRow,
+  } = useDatabaseRows(attrs, documentId);
   const can = collection ? policies.abilities(collection.id) : undefined;
   const canManage = !!can?.update;
   const canCreate = !!can?.createDocument;
-  const definitions = collection?.propertyDefinitions ?? emptyDefinitions;
   const { scope } = attrs;
 
   const update = React.useCallback(
@@ -118,62 +135,6 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
       ),
     });
 
-  // Load the documents that are the rows, a page at a time.
-  React.useEffect(() => {
-    if (!documentId || !collectionId) {
-      return;
-    }
-    let cancelled = false;
-
-    const load = async () => {
-      for (let page = 0; page < maxPages && !cancelled; page++) {
-        const results = await documents.fetchPage({
-          collectionId,
-          ...(scope === DatabaseScope.Children
-            ? { parentDocumentId: documentId }
-            : {}),
-          limit: pageSize,
-          offset: page * pageSize,
-        });
-        if (results.length < pageSize) {
-          return;
-        }
-      }
-    };
-    load().catch(() => undefined);
-
-    return () => {
-      cancelled = true;
-    };
-  }, [documents, documentId, collectionId, scope]);
-
-  const candidates = !document
-    ? []
-    : scope === DatabaseScope.Children
-      ? document.childDocuments
-      : collectionId
-        ? documents.publishedInCollection(collectionId)
-        : [];
-
-  const rows: Row[] = candidates
-    .filter((item) => item.id !== documentId && !!item.publishedAt)
-    .map((item) => {
-      const properties: PropertyValues = { ...item.properties };
-      for (const definition of definitions) {
-        if (definition.type === PropertyType.Rollup) {
-          properties[definition.id] =
-            rollupValueFor(definition, item.properties, documents) ?? null;
-        }
-      }
-      return {
-        id: item.id,
-        title: item.displayTitle,
-        updatedAt: item.updatedAt,
-        properties,
-        document: item,
-      };
-    });
-
   // A rollup needs the related documents, which may be outside the rows.
   const missingRelated = [
     ...new Set(
@@ -188,7 +149,7 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
         .filter((id) => !documents.get(id))
     ),
   ]
-    .slice(0, pageSize)
+    .slice(0, maxRelatedFetched)
     .join(",");
 
   React.useEffect(() => {
@@ -206,7 +167,7 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
     const used = () => [
       ...new Set(
         rows.flatMap((row) => {
-          const value = row.document.properties[definition.id];
+          const value = row.properties[definition.id];
           return Array.isArray(value)
             ? value
             : typeof value === "string"
@@ -224,6 +185,8 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
           label: option.name,
         }));
       case PropertyType.User:
+      case PropertyType.CreatedBy:
+      case PropertyType.UpdatedBy:
         return used().map((id) => ({
           value: id,
           label: users.get(id)?.name ?? t("Unknown user"),
@@ -235,35 +198,6 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
         }));
       default:
         return undefined;
-    }
-  };
-
-  const handleCreate = async (title = "", values?: PropertyValues) => {
-    if (!document || !collectionId) {
-      return;
-    }
-    try {
-      const parentDocumentId =
-        scope === DatabaseScope.Children ? document.id : undefined;
-      const created = await documents.create(
-        {
-          collectionId,
-          parentDocumentId,
-          title,
-          data: ProsemirrorDataHelper.getEmpty(),
-        },
-        { publish: true }
-      );
-      collection?.addDocument(created, parentDocumentId);
-
-      const filled = Object.fromEntries(
-        Object.entries(values ?? {}).filter(([, value]) => value !== null)
-      );
-      if (Object.keys(filled).length) {
-        await created.setProperties(filled);
-      }
-    } catch {
-      toast.error(t("The document could not be created."));
     }
   };
 
@@ -290,14 +224,19 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
     setActiveId(views[0].id);
   };
 
+  const Layout = layouts[activeView.type];
   const layout: LayoutProps | undefined = collection
     ? {
         rows: visibleRows,
         columns,
+        definitions,
+        view: activeView,
         collection,
         canManage,
         canCreate,
-        onCreate: handleCreate,
+        onCreate: (row) =>
+          createRow({ templateId: activeView.templateId, ...row }),
+        childRows,
       }
     : undefined;
 
@@ -321,15 +260,18 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
               $active={item.id === activeView.id}
               onClick={() => setActiveId(item.id)}
             >
+              <ViewTypeIcon type={item.type} />
               {item.name}
             </Tab>
           ))}
           <Popover open={isAddingView} onOpenChange={setAddingView}>
-            <PopoverTrigger>
-              <ToolButton aria-label={t("Add view")}>
-                <PlusIcon size={18} />
-              </ToolButton>
-            </PopoverTrigger>
+            <Tooltip content={t("Add a view")}>
+              <PopoverTrigger>
+                <ToolButton aria-label={t("Add view")}>
+                  <PlusIcon size={18} />
+                </ToolButton>
+              </PopoverTrigger>
+            </Tooltip>
             <PopoverContent
               aria-label={t("Add view")}
               width={180}
@@ -339,6 +281,7 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
             >
               {Object.values(DatabaseViewType).map((type) => (
                 <MenuButton key={type} onClick={() => handleAddView(type)}>
+                  <ViewTypeIcon type={type} />
                   {typeNames[type]}
                 </MenuButton>
               ))}
@@ -349,13 +292,15 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
           {activeView.type !== DatabaseViewType.Form && (
             <>
               <Popover>
-                <PopoverTrigger>
-                  <ToolButton $active={activeView.filters.length > 0}>
-                    {t("Filter")}
-                    {activeView.filters.length > 0 &&
-                      ` · ${activeView.filters.length}`}
-                  </ToolButton>
-                </PopoverTrigger>
+                <Tooltip content={t("Show only the documents that match")}>
+                  <PopoverTrigger>
+                    <ToolButton $active={activeView.filters.length > 0}>
+                      {t("Filter")}
+                      {activeView.filters.length > 0 &&
+                        ` · ${activeView.filters.length}`}
+                    </ToolButton>
+                  </PopoverTrigger>
+                </Tooltip>
                 <PopoverContent
                   aria-label={t("Filter")}
                   width={440}
@@ -371,13 +316,15 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
                 </PopoverContent>
               </Popover>
               <Popover>
-                <PopoverTrigger>
-                  <ToolButton $active={activeView.sorts.length > 0}>
-                    {t("Sort")}
-                    {activeView.sorts.length > 0 &&
-                      ` · ${activeView.sorts.length}`}
-                  </ToolButton>
-                </PopoverTrigger>
+                <Tooltip content={t("Change the order of the documents")}>
+                  <PopoverTrigger>
+                    <ToolButton $active={activeView.sorts.length > 0}>
+                      {t("Sort")}
+                      {activeView.sorts.length > 0 &&
+                        ` · ${activeView.sorts.length}`}
+                    </ToolButton>
+                  </PopoverTrigger>
+                </Tooltip>
                 <PopoverContent
                   aria-label={t("Sort")}
                   width={340}
@@ -395,9 +342,13 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
           )}
           {collection && (
             <Popover>
-              <PopoverTrigger>
-                <ToolButton>{t("Properties")}</ToolButton>
-              </PopoverTrigger>
+              <Tooltip
+                content={t("Choose the properties that this view shows")}
+              >
+                <PopoverTrigger>
+                  <ToolButton>{t("Properties")}</ToolButton>
+                </PopoverTrigger>
+              </Tooltip>
               <PopoverContent
                 aria-label={t("Properties")}
                 width={260}
@@ -414,12 +365,48 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
               </PopoverContent>
             </Popover>
           )}
-          <Popover>
-            <PopoverTrigger>
-              <ToolButton aria-label={t("View settings")}>
-                <SettingsIcon size={18} />
+          {collection && canCreate && (
+            <NewRowMenu
+              collection={collection}
+              templateId={activeView.templateId}
+              onCreate={(templateId) => createRow({ templateId })}
+              onDefaultChange={
+                isEditable
+                  ? (templateId) => updateView({ templateId })
+                  : undefined
+              }
+            />
+          )}
+          {collection && canManage && (
+            <Tooltip content={t("Automations")}>
+              <ToolButton
+                aria-label={t("Automations")}
+                onClick={() =>
+                  dialogs.openModal({
+                    title: t("Automations"),
+                    content: (
+                      <AutomationsDialog
+                        collection={collection}
+                        document={
+                          documentId ? documents.get(documentId) : undefined
+                        }
+                      />
+                    ),
+                  })
+                }
+              >
+                <LightningIcon size={18} />
               </ToolButton>
-            </PopoverTrigger>
+            </Tooltip>
+          )}
+          <Popover>
+            <Tooltip content={t("View settings")}>
+              <PopoverTrigger>
+                <ToolButton aria-label={t("View settings")}>
+                  <SettingsIcon size={18} />
+                </ToolButton>
+              </PopoverTrigger>
+            </Tooltip>
             <PopoverContent
               aria-label={t("View settings")}
               width={280}
@@ -429,48 +416,58 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
               <ViewSettings
                 key={activeView.id}
                 view={activeView}
+                definitions={definitions}
                 scope={scope}
+                sourceTitle={
+                  attrs.sourceId
+                    ? documents.get(attrs.sourceId)?.displayTitle
+                    : undefined
+                }
+                documentId={documentId}
                 canDelete={attrs.views.length > 1}
                 onChange={updateView}
-                onScopeChange={(next) => update({ ...attrs, scope: next })}
+                onScopeChange={(next, sourceId) =>
+                  update({ views: attrs.views, scope: next, sourceId })
+                }
                 onDelete={handleDeleteView}
               />
             </PopoverContent>
           </Popover>
         </Tools>
       </Toolbar>
-      {!layout ? (
+      {isSourceMissing ? (
+        <Notice>
+          {t(
+            "The document that this view is linked to was deleted, or you do not have access to it."
+          )}
+        </Notice>
+      ) : !layout ? (
         <Notice>
           {t(
             "A database shows the documents of a collection. Publish this document to a collection to use it."
           )}
         </Notice>
-      ) : activeView.type === DatabaseViewType.List ? (
-        <ListLayout {...layout} />
-      ) : activeView.type === DatabaseViewType.Gallery ? (
-        <GalleryLayout {...layout} />
-      ) : activeView.type === DatabaseViewType.Form ? (
-        <FormLayout {...layout} />
       ) : (
-        <TableLayout {...layout} />
+        <Layout key={activeView.id} {...layout} />
       )}
-      {layout && activeView.type !== DatabaseViewType.Form && (
-        <Count>
-          {t("{{ count }} document", { count: visibleRows.length })}
-          {visibleRows.length !== rows.length &&
-            ` · ${t("{{ count }} hidden by filters", {
-              count: rows.length - visibleRows.length,
-            })}`}
-        </Count>
-      )}
+      {layout &&
+        !isSourceMissing &&
+        activeView.type !== DatabaseViewType.Form && (
+          <Count>
+            {t("{{ count }} document", { count: visibleRows.length })}
+            {visibleRows.length !== rows.length &&
+              ` · ${t("{{ count }} hidden by filters", {
+                count: rows.length - visibleRows.length,
+              })}`}
+          </Count>
+        )}
     </Wrapper>
   );
 });
 
 const Wrapper = styled.div`
   margin: 0.75em 0;
-  padding: 4px 0 6px;
-  border-top: 1px solid ${s("divider")};
+  padding: 0 0 6px;
   border-radius: 4px;
   cursor: default;
   user-select: none;
@@ -491,8 +488,9 @@ const Toolbar = styled.div`
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
-  padding: 2px 0 4px;
+  gap: 0 12px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid ${s("divider")};
 `;
 
 const Tabs = styled.div`
@@ -513,16 +511,23 @@ const Tools = styled.div`
   }
 `;
 
+// The tab of the view that is shown is underlined, the way the tabs of a
+// page are.
 const Tab = styled(NudeButton)<{ $active: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   width: auto;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 4px;
+  height: 36px;
+  margin-bottom: -1px;
+  padding: 0 8px 0 4px;
+  border-bottom: 2px solid
+    ${(props) => (props.$active ? s("text") : "transparent")};
+  border-radius: 0;
   color: ${(props) => (props.$active ? s("text") : s("textTertiary"))};
-  background: ${(props) =>
-    props.$active ? s("backgroundSecondary") : "transparent"};
   font-size: 14px;
-  font-weight: ${(props) => (props.$active ? 600 : 500)};
+  font-weight: 500;
+  transition: color 100ms ease;
 
   &:hover {
     color: ${s("text")};
@@ -536,7 +541,7 @@ const ToolButton = styled(NudeButton)<{ $active?: boolean }>`
   height: 28px;
   padding: 0 6px;
   border-radius: 4px;
-  color: ${(props) => (props.$active ? s("accent") : s("textTertiary"))};
+  color: ${(props) => (props.$active ? s("accent") : s("textSecondary"))};
   font-size: 13px;
   font-weight: 500;
 
@@ -548,11 +553,13 @@ const ToolButton = styled(NudeButton)<{ $active?: boolean }>`
 `;
 
 const MenuButton = styled(NudeButton)`
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: calc(100% - 12px);
   height: 30px;
   margin: 0 6px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: 4px;
   color: ${s("textSecondary")};
   font-size: 14px;

@@ -183,6 +183,19 @@ allow(User, "move", Document, (actor, document) =>
   )
 );
 
+// Verifying marks a published document as accurate. The verifier becomes
+// the owner of keeping it up to date.
+allow(User, ["verify", "unverify"], Document, (actor, document) =>
+  and(
+    //
+    !document?.isDraft,
+    !document?.template,
+    !!document?.isActive,
+    !actor.isGuest,
+    can(actor, "update", document)
+  )
+);
+
 allow(User, "createChildDocument", Document, (actor, document) =>
   and(
     //

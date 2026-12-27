@@ -5,7 +5,15 @@ import { vi } from "vitest";
 import { randomString } from "@shared/random";
 import { CollectionPermission, Plan, TeamPreference } from "@shared/types";
 import { createContext } from "@server/context";
-import { UserMembership, Share, ShareSubscription, Team } from "@server/models";
+import env from "@server/env";
+import {
+  Event,
+  UserMembership,
+  Share,
+  ShareSubscription,
+  Team,
+} from "@server/models";
+import RateLimiter from "@server/utils/RateLimiter";
 import {
   buildUser,
   buildDocument,
@@ -2346,5 +2354,357 @@ describe("#shares.unsubscribe", () => {
 
     await subscription.reload();
     expect(subscription.unsubscribedAt).toBeNull();
+  });
+});
+
+describe("share password", () => {
+  const password = "correct horse";
+
+  const buildProtectedShare = async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      title: "Secret plans",
+      text: "The launch code is 1234",
+    });
+    const share = await buildShare({
+      documentId: document.id,
+      teamId: user.teamId,
+      userId: user.id,
+    });
+    await share.setPassword(password);
+    await share.save();
+    return { user, document, share };
+  };
+
+  const unlock = async (id: string, value: string) =>
+    server.post("/api/shares.unlock", { body: { id, password: value } });
+
+  const cookieFrom = (res: Awaited<ReturnType<typeof unlock>>) =>
+    (res.headers.get("set-cookie") ?? "").split(";")[0];
+
+  describe("#shares.update", () => {
+    it("should set and remove the password without returning the hash", async () => {
+      const user = await buildUser();
+      const document = await buildDocument({
+        userId: user.id,
+        teamId: user.teamId,
+      });
+      const share = await buildShare({
+        documentId: document.id,
+        teamId: user.teamId,
+        userId: user.id,
+      });
+
+      const res = await server.post("/api/shares.update", user, {
+        body: { id: share.id, password },
+      });
+      const text = await res.text();
+      expect(res.status).toEqual(200);
+      expect(JSON.parse(text).data.hasPassword).toBe(true);
+      expect(text).not.toContain("passwordHash");
+
+      await share.reload();
+      expect(share.passwordHash).toBeTruthy();
+      expect(share.passwordHash).not.toContain(password);
+      expect(await share.verifyPassword(password)).toBe(true);
+
+      const removed = await server.post("/api/shares.update", user, {
+        body: { id: share.id, password: null },
+      });
+      expect((await removed.json()).data.hasPassword).toBe(false);
+
+      await share.reload();
+      expect(share.passwordHash).toBeNull();
+    });
+
+    it("should keep the password when it is not part of the update", async () => {
+      const { user, share } = await buildProtectedShare();
+
+      const res = await server.post("/api/shares.update", user, {
+        body: { id: share.id, allowIndexing: true },
+      });
+      expect(res.status).toEqual(200);
+
+      await share.reload();
+      expect(await share.verifyPassword(password)).toBe(true);
+    });
+
+    it("should reject a password that is too short", async () => {
+      const { user, share } = await buildProtectedShare();
+
+      const res = await server.post("/api/shares.update", user, {
+        body: { id: share.id, password: "abc" },
+      });
+      expect(res.status).toEqual(400);
+    });
+
+    it("should not let a user without access set the password", async () => {
+      const { share } = await buildProtectedShare();
+      const other = await buildUser();
+
+      const res = await server.post("/api/shares.update", other, {
+        body: { id: share.id, password: "another password" },
+      });
+      expect(res.status).toEqual(403);
+
+      await share.reload();
+      expect(await share.verifyPassword(password)).toBe(true);
+    });
+
+    it("should not record the password hash in the event", async () => {
+      const { user, share } = await buildProtectedShare();
+
+      await server.post("/api/shares.update", user, {
+        body: { id: share.id, password: "another password" },
+      });
+
+      const events = await Event.findAll({
+        where: { modelId: share.id, name: "shares.update" },
+      });
+      expect(JSON.stringify(events)).not.toContain("scrypt$");
+    });
+  });
+
+  describe("locked share", () => {
+    it("should not return content from shares.info", async () => {
+      const { share } = await buildProtectedShare();
+
+      const res = await server.post("/api/shares.info", {
+        body: { id: share.id },
+      });
+      const text = await res.text();
+      expect(res.status).toEqual(403);
+      expect(JSON.parse(text).error).toEqual("share_password_required");
+      expect(text).not.toContain("Secret plans");
+      expect(text).not.toContain("1234");
+    });
+
+    it("should not return content from documents.info", async () => {
+      const { share, document } = await buildProtectedShare();
+
+      const res = await server.post("/api/documents.info", {
+        body: { id: document.id, shareId: share.id },
+      });
+      const text = await res.text();
+      expect(res.status).toEqual(403);
+      expect(text).not.toContain("Secret plans");
+      expect(text).not.toContain("1234");
+    });
+
+    it("should not return results from documents.search", async () => {
+      const { share } = await buildProtectedShare();
+
+      const res = await server.post("/api/documents.search", {
+        body: { query: "launch", shareId: share.id },
+      });
+      const text = await res.text();
+      expect(res.status).toEqual(403);
+      expect(text).not.toContain("Secret plans");
+    });
+
+    it("should not return the sitemap", async () => {
+      const { share } = await buildProtectedShare();
+      await share.update({ allowIndexing: true });
+
+      const res = await server.get(`/api/shares.sitemap?id=${share.id}`);
+      expect(res.status).toEqual(403);
+    });
+
+    it("should not unfurl the share", async () => {
+      const { share } = await buildProtectedShare();
+      const other = await buildUser();
+
+      const res = await server.post("/api/urls.unfurl", other, {
+        body: { url: `${env.URL}/s/${share.id}` },
+      });
+      const text = await res.text();
+      expect(res.status).toEqual(403);
+      expect(text).not.toContain("Secret plans");
+    });
+
+    it("should not accept a subscription", async () => {
+      const { share, document } = await buildProtectedShare();
+
+      const res = await server.post("/api/shares.subscribe", {
+        body: {
+          shareId: share.id,
+          documentId: document.id,
+          email: "visitor@example.com",
+        },
+      });
+      expect(res.status).toEqual(403);
+      expect(
+        await ShareSubscription.count({ where: { shareId: share.id } })
+      ).toEqual(0);
+    });
+
+    it("should not render the title or content in the page", async () => {
+      const { share } = await buildProtectedShare();
+
+      const res = await server.get(`/s/${share.id}`);
+      const text = await res.text();
+      expect(res.status).toEqual(200);
+      expect(text).not.toContain("Secret plans");
+      expect(text).not.toContain("1234");
+    });
+
+    it("should not return the document as markdown", async () => {
+      const { share } = await buildProtectedShare();
+
+      const res = await server.get(`/s/${share.id}.md`);
+      const text = await res.text();
+      expect(text).not.toContain("Secret plans");
+      expect(text).not.toContain("1234");
+    });
+
+    it("should load for a signed-in user that can read the document", async () => {
+      const { share, user } = await buildProtectedShare();
+
+      const res = await server.post("/api/shares.info", user, {
+        body: { id: share.id },
+      });
+      const body = await res.json();
+      expect(res.status).toEqual(200);
+      expect(body.data.document.title).toEqual("Secret plans");
+    });
+
+    it("should not load for a signed-in user of another team", async () => {
+      const { share } = await buildProtectedShare();
+      const other = await buildUser();
+
+      const res = await server.post("/api/shares.info", other, {
+        body: { id: share.id },
+      });
+      expect(res.status).toEqual(403);
+    });
+  });
+
+  describe("#shares.unlock", () => {
+    it("should register a limit of five attempts per minute", async () => {
+      const { share } = await buildProtectedShare();
+      const enabled = env.RATE_LIMITER_ENABLED;
+      env.RATE_LIMITER_ENABLED = true;
+
+      try {
+        // The limiter of a route is registered by its first request.
+        await unlock(share.id, "wrong password");
+
+        const limiter = RateLimiter.getRateLimiter("/api/shares.unlock");
+        expect(RateLimiter.hasRateLimiter("/api/shares.unlock")).toBe(true);
+        expect(limiter.points).toEqual(5);
+        expect(limiter.duration).toEqual(60);
+      } finally {
+        env.RATE_LIMITER_ENABLED = enabled;
+      }
+    });
+
+    it("should stop trying passwords after twenty wrong ones for a share", async () => {
+      const { share } = await buildProtectedShare();
+
+      for (let i = 0; i < 20; i++) {
+        const wrong = await unlock(share.id, "wrong password");
+        expect(wrong.status).toEqual(403);
+      }
+      const res = await unlock(share.id, password);
+      expect(res.status).toEqual(429);
+      expect(res.headers.get("set-cookie")).toBeNull();
+
+      const other = await buildProtectedShare();
+      expect((await unlock(other.share.id, password)).status).toEqual(200);
+    });
+
+    it("should reject a wrong password", async () => {
+      const { share } = await buildProtectedShare();
+
+      const res = await unlock(share.id, "wrong password");
+      expect(res.status).toEqual(403);
+      expect(res.headers.get("set-cookie")).toBeNull();
+    });
+
+    it("should answer the same for a share that does not exist or has no password", async () => {
+      const open = await buildShare();
+      const wrong = await unlock(
+        (await buildProtectedShare()).share.id,
+        "nope"
+      );
+      const missing = await unlock(
+        "5b2f6a0e-6c1c-4b0c-9a0b-3f0d1a2b3c4d",
+        password
+      );
+      const unprotected = await unlock(open.id, password);
+
+      const expected = await wrong.json();
+      expect(missing.status).toEqual(wrong.status);
+      expect(unprotected.status).toEqual(wrong.status);
+      expect(await missing.json()).toEqual(expected);
+      expect(await unprotected.json()).toEqual(expected);
+    });
+
+    it("should not unlock a revoked or unpublished share", async () => {
+      const { share } = await buildProtectedShare();
+      await share.update({ published: false });
+
+      const res = await unlock(share.id, password);
+      expect(res.status).toEqual(403);
+    });
+
+    it("should unlock the share for the browser that sent the password", async () => {
+      const { share, document } = await buildProtectedShare();
+
+      const res = await unlock(share.id, password);
+      expect(res.status).toEqual(200);
+
+      const setCookie = res.headers.get("set-cookie") ?? "";
+      expect(setCookie.toLowerCase()).toContain("httponly");
+      expect(setCookie.toLowerCase()).toContain("samesite=lax");
+
+      const cookie = cookieFrom(res);
+      const info = await server.post("/api/shares.info", {
+        headers: { Cookie: cookie },
+        body: { id: share.id },
+      });
+      const body = await info.json();
+      expect(info.status).toEqual(200);
+      expect(body.data.document.title).toEqual("Secret plans");
+      expect(body.data.shares[0].hasPassword).toBe(true);
+      expect(JSON.stringify(body)).not.toContain("passwordHash");
+
+      const doc = await server.post("/api/documents.info", {
+        headers: { Cookie: cookie },
+        body: { id: document.id, shareId: share.id },
+      });
+      expect(doc.status).toEqual(200);
+    });
+
+    it("should not unlock another share with the same cookie value", async () => {
+      const first = await buildProtectedShare();
+      const second = await buildProtectedShare();
+
+      const res = await unlock(first.share.id, password);
+      const [, token] = cookieFrom(res).split("=");
+
+      const info = await server.post("/api/shares.info", {
+        headers: { Cookie: `shareUnlock.${second.share.id}=${token}` },
+        body: { id: second.share.id },
+      });
+      expect(info.status).toEqual(403);
+    });
+
+    it("should lock again when the password changes", async () => {
+      const { share, user } = await buildProtectedShare();
+      const cookie = cookieFrom(await unlock(share.id, password));
+
+      await server.post("/api/shares.update", user, {
+        body: { id: share.id, password: "battery staple" },
+      });
+
+      const info = await server.post("/api/shares.info", {
+        headers: { Cookie: cookie },
+        body: { id: share.id },
+      });
+      expect(info.status).toEqual(403);
+    });
   });
 });
