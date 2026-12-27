@@ -97,7 +97,7 @@ describe("labelOpacity", () => {
     expect(labelOpacity(0.1, 0, 0.5)).toBe(0);
     expect(labelOpacity(10, 0, 0.5)).toBe(1);
 
-    const steps = [0.9, 1.1, 1.3, 1.5].map((zoom) =>
+    const steps = [1.3, 1.6, 2, 2.3].map((zoom) =>
       labelOpacity(zoom, 0, 0.5)
     );
     expect(steps[0]).toBe(0);

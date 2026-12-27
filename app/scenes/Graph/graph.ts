@@ -93,7 +93,12 @@ export function sanitizeGraphSettings(stored: unknown): GraphSettings {
  * @param settings the settings.
  * @returns the strengths for the layout.
  */
-export function forcesOf(settings: GraphSettings): ForceSettings {
+export function forcesOf(
+  settings: Pick<
+    GraphSettings,
+    "centerForce" | "repelForce" | "linkForce" | "linkDistance"
+  >
+): ForceSettings {
   return {
     center: 0.012 * Math.pow(6, settings.centerForce * 2 - 1),
     repel: 6000 * Math.pow(5, settings.repelForce * 2 - 1),
@@ -205,7 +210,7 @@ export function labelOpacity(
   textFade: number
 ): number {
   // The zoom at which a document without connections shows its title fully.
-  const full = 0.8 * Math.pow(4, textFade);
+  const full = 1.2 * Math.pow(4, textFade);
   const reach = zoom * (1 + Math.sqrt(degree) / 3);
   const start = full * 0.6;
 

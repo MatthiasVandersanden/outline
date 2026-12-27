@@ -1,0 +1,77 @@
+# Production stack: the wiki, PostgreSQL, Redis and Caddy for HTTPS.
+#
+#   1. cp deploy/.env.sample deploy/.env   and fill it in
+#   2. sh deploy/build.sh                  builds the image outline-wiki:latest
+#   3. docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
+#
+# Database migrations run by themselves when the wiki starts.
+name: outline-wiki
+
+services:
+  outline:
+    image: ${OUTLINE_IMAGE:-outline-wiki:latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      URL: https://${DOMAIN}
+      FORCE_HTTPS: "true"
+      DATABASE_URL: postgres://outline:${POSTGRES_PASSWORD}@postgres:5432/outline
+      PGSSLMODE: disable
+      REDIS_URL: redis://redis:6379
+      FILE_STORAGE: local
+      FILE_STORAGE_LOCAL_ROOT_DIR: /var/lib/outline/data
+    volumes:
+      - uploads:/var/lib/outline/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    expose:
+      - "3000"
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: outline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: outline
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U outline -d outline"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Terminates HTTPS with an automatic certificate. Leave this service out if
+  # the server already has a reverse proxy, and publish port 3000 of the wiki
+  # to that proxy instead. The proxy must pass WebSocket upgrades.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to outline:3000
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy:/data
+    depends_on:
+      - outline
+
+volumes:
+  database:
+  uploads:
+  caddy:
