@@ -641,6 +641,7 @@ router.post(
 
 router.post(
   "collections.update",
+  rateLimiter(RateLimiterStrategy.OneHundredPerMinute),
   auth(),
   validate(T.CollectionsUpdateSchema),
   transaction(),

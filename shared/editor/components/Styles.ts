@@ -40,6 +40,12 @@ const stickyTableHeader = keyframes`
   to { transform: translateY(var(--sticky-header-travel)); }
 `;
 
+/** The content of a toggle block fades and slides in when it is unfolded. */
+const toggleBlockUnfold = keyframes`
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+`;
+
 /** The space above a table for its column controls, it overlaps the block above. */
 const TABLE_CONTROLS_HEIGHT = 36;
 
@@ -968,8 +974,8 @@ img.ProseMirror-separator:has(+ .component-mention [data-display="card"]) {
   h4,
   h5,
   h6 {
-    margin-top: 1em;
-    margin-bottom: 0.25em;
+    margin-top: 1.2em;
+    margin-bottom: 0.3em;
     line-height: inherit;
     font-weight: 600;
     cursor: text;
@@ -1684,6 +1690,17 @@ ${
     margin-right: 0;
     margin-left: 4px;
   }
+}
+
+/* A plain notice is quiet: a neutral background with a thin accent line.
+   Color is kept for the kinds that say something, and for a chosen color. */
+.${EditorStyleHelper.notice}:not(.tip):not(.warning):not(.success):not(.custom-color) {
+  background: ${props.theme.backgroundSecondary};
+  border-color: transparent;
+  border-inline-start: 2px solid ${props.theme.accent};
+  color: ${props.theme.text};
+
+  --notice-background: ${props.theme.backgroundSecondary};
 }
 
 .${EditorStyleHelper.notice}.tip {
@@ -3302,24 +3319,11 @@ li > .${EditorStyleHelper.toggleBlock} {
 
   &.${EditorStyleHelper.toggleBlockUnfolding} {
     > .${EditorStyleHelper.toggleBlockContent} > :is(:not(.${EditorStyleHelper.toggleBlockHead})) {
-      animation: toggleBlockUnfold 200ms ease-out;
-    }
+      animation: ${toggleBlockUnfold} 200ms ease-out;
 
-    @media (prefers-reduced-motion: reduce) {
-      > .${EditorStyleHelper.toggleBlockContent} > * {
+      @media (prefers-reduced-motion: reduce) {
         animation: none;
       }
-    }
-  }
-
-  @keyframes toggleBlockUnfold {
-    from {
-      opacity: 0;
-      transform: translateY(-6px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
     }
   }
 

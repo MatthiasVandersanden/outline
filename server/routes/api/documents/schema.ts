@@ -572,6 +572,7 @@ export const DocumentsTagsSchema = BaseSchema;
 
 export type DocumentsTagsReq = z.infer<typeof DocumentsTagsSchema>;
 
+/** The request for the graph of documents and the connections between them. */
 export const DocumentsGraphSchema = BaseSchema.extend({
   body: z
     .object({
@@ -589,6 +590,7 @@ export const DocumentsGraphSchema = BaseSchema.extend({
     }),
 });
 
+/** A validated request for the graph of documents. */
 export type DocumentsGraphReq = z.infer<typeof DocumentsGraphSchema>;
 
 export const DocumentsReactionSchema = BaseSchema.extend({

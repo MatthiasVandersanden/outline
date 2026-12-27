@@ -2,11 +2,12 @@ import { chunk } from "es-toolkit/compat";
 import { Op, QueryTypes } from "sequelize";
 import { sleep } from "@shared/utils/timers";
 import Logger from "@server/logging/Logger";
-import { Document, Attachment } from "@server/models";
+import { Collection, Document, Attachment } from "@server/models";
 import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
 import { ProsemirrorHelper } from "@server/models/helpers/ProsemirrorHelper";
 import DeleteAttachmentTask from "@server/queues/tasks/DeleteAttachmentTask";
-import { sequelizeReadOnly } from "@server/storage/database";
+import { sequelize, sequelizeReadOnly } from "@server/storage/database";
+import { detachRelations } from "./documentRelationsSyncer";
 
 export default async function documentPermanentDeleter(documents: Document[]) {
   const activeDocument = documents.find((doc) => !doc.deletedAt);
@@ -98,6 +99,8 @@ export default async function documentPermanentDeleter(documents: Document[]) {
   });
   const deletedIds = stillDeleted.map((document) => document.id);
 
+  await detachFromRelations(deletedIds);
+
   for (const batch of chunk(deletedIds, 100)) {
     // Unscoped so that drafts and templates are detached too, otherwise the
     // destroy below cascades and removes them.
@@ -135,4 +138,64 @@ export default async function documentPermanentDeleter(documents: Document[]) {
     }
   }
   return totalDeleted;
+}
+
+/**
+ * Takes documents that are about to be deleted for good out of the two-way
+ * relations of their collections, so that no related document keeps the id
+ * of a document that no longer exists.
+ *
+ * @param documentIds the ids of the documents in the trash.
+ */
+async function detachFromRelations(documentIds: string[]): Promise<void> {
+  const documents = await Document.unsafeFindAll({
+    scope: null,
+    attributes: ["id", "collectionId"],
+    where: {
+      id: documentIds,
+      collectionId: { [Op.ne]: null },
+      properties: { [Op.ne]: null },
+    },
+    paranoid: false,
+  });
+  const idsByCollection = new Map<string, string[]>();
+  for (const { id, collectionId } of documents) {
+    if (collectionId) {
+      idsByCollection.set(collectionId, [
+        ...(idsByCollection.get(collectionId) ?? []),
+        id,
+      ]);
+    }
+  }
+  if (!idsByCollection.size) {
+    return;
+  }
+
+  const collections = await Collection.unsafeFindAll({
+    scope: null,
+    attributes: ["id", "teamId", "propertyDefinitions"],
+    where: { id: [...idsByCollection.keys()] },
+    paranoid: false,
+  });
+
+  for (const collection of collections) {
+    const definitions = (collection.propertyDefinitions ?? []).filter(
+      (definition) => !!definition.relation?.pairedWith
+    );
+    if (!definitions.length) {
+      continue;
+    }
+
+    for (const batch of chunk(idsByCollection.get(collection.id) ?? [], 100)) {
+      await sequelize.transaction((transaction) =>
+        detachRelations(transaction, {
+          teamId: collection.teamId,
+          collectionId: collection.id,
+          definitions,
+          documentIds: batch,
+          clearOwn: false,
+        })
+      );
+    }
+  }
 }

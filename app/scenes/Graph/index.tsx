@@ -18,7 +18,8 @@ import Scene from "~/components/Scene";
 import Text from "~/components/Text";
 import Tooltip from "~/components/Tooltip";
 import useStores from "~/hooks/useStores";
-import { GraphCanvas } from "./components/GraphCanvas";
+import { GraphCanvas } from "~/scenes/Graph/components/GraphCanvas";
+import { centerNode } from "~/scenes/Graph/graph";
 
 /** The kinds of connection, in the order of the legend. */
 const edgeTypes = [
@@ -26,6 +27,14 @@ const edgeTypes = [
   GraphEdgeType.Parent,
   GraphEdgeType.Relation,
 ];
+
+/** The graph that was loaded, or the failure to load it, for one request. */
+interface Loaded {
+  /** The parameters that the graph was requested with. */
+  key: string;
+  /** The graph, undefined if it could not be loaded. */
+  graph?: DocumentGraph;
+}
 
 /**
  * Shows the documents that the user can read as a graph: every document is a
@@ -35,7 +44,7 @@ const edgeTypes = [
  *
  * @returns the scene.
  */
-function Graph() {
+export const Graph = observer(function Graph_() {
   const { t } = useTranslation();
   const { documents } = useStores();
   const history = useHistory();
@@ -47,15 +56,14 @@ function Graph() {
     Math.max(Number(params.get("depth")) || 1, 1),
     maxGraphDepth
   );
+  const key = JSON.stringify([collectionId, documentId, depth]);
 
-  const [graph, setGraph] = React.useState<DocumentGraph>();
-  const [hasFailed, setFailed] = React.useState(false);
+  const [loaded, setLoaded] = React.useState<Loaded>();
   const [query, setQuery] = React.useState("");
   const [hidden, setHidden] = React.useState<readonly GraphEdgeType[]>([]);
 
   React.useEffect(() => {
     let isCurrent = true;
-    setFailed(false);
 
     documents
       .fetchGraph(
@@ -65,33 +73,37 @@ function Graph() {
             ? { collectionId }
             : {}
       )
-      .then((result) => {
+      .then((graph) => {
         if (isCurrent) {
-          setGraph(result);
+          setLoaded({ key, graph });
         }
       })
       .catch(() => {
         if (isCurrent) {
-          setGraph(undefined);
-          setFailed(true);
+          setLoaded({ key });
         }
       });
 
     return () => {
       isCurrent = false;
     };
-  }, [documents, collectionId, documentId, depth]);
+  }, [documents, collectionId, documentId, depth, key]);
+
+  // A graph that was loaded for other parameters is not shown: the scene
+  // says that it is loading until the graph that was asked for is there.
+  const current = loaded?.key === key ? loaded : undefined;
+  const graph = current?.graph;
+  const hasFailed = !!current && !graph;
 
   const edges = React.useMemo(
     () => (graph?.edges ?? []).filter((edge) => !hidden.includes(edge.type)),
     [graph, hidden]
   );
   const nodes = graph?.nodes;
-  const center = documentId
-    ? nodes?.find(
-        (node) => node.id === documentId || node.url.endsWith(documentId)
-      )
-    : undefined;
+  const center = React.useMemo(
+    () => (documentId && nodes ? centerNode(nodes, documentId) : undefined),
+    [nodes, documentId]
+  );
 
   const typeNames: Record<GraphEdgeType, string> = {
     [GraphEdgeType.Link]: t("Links"),
@@ -99,10 +111,10 @@ function Graph() {
     [GraphEdgeType.Relation]: t("Relations"),
   };
   const typeHelp: Record<GraphEdgeType, string> = {
-    [GraphEdgeType.Link]: t("One document links to the other in its text"),
-    [GraphEdgeType.Parent]: t("One document is nested under the other"),
+    [GraphEdgeType.Link]: t("One document links to the other in its text."),
+    [GraphEdgeType.Parent]: t("One document is nested under the other."),
     [GraphEdgeType.Relation]: t(
-      "A relation property of one document holds the other"
+      "A relation property of one document holds the other."
     ),
   };
 
@@ -125,7 +137,13 @@ function Graph() {
   };
 
   const handleOpen = React.useCallback(
-    (node: GraphNode) => history.push(node.url),
+    (node: GraphNode, newTab: boolean) => {
+      if (newTab) {
+        window.open(node.url, "_blank", "noopener,noreferrer");
+        return;
+      }
+      history.push(node.url);
+    },
     [history]
   );
 
@@ -149,7 +167,7 @@ function Graph() {
             <FilterOptions
               options={Array.from({ length: maxGraphDepth }, (_, index) => ({
                 key: String(index + 1),
-                label: t("{{ count }} step away", { count: index + 1 }),
+                label: t("Distance: {{ number }}", { number: index + 1 }),
               }))}
               selectedKeys={[String(depth)]}
               onSelect={(key) => handleParams({ depth: key ?? 1 })}
@@ -195,13 +213,18 @@ function Graph() {
             onOpen={handleOpen}
           />
           <Text as="p" type="tertiary" size="small">
-            {`${nodes.length} ${t("documents")} · ${edges.length} ${t(
-              "connections"
-            )}`}
-            {graph?.truncated &&
-              ` · ${t(
-                "Only the most recently updated documents are shown. Choose a collection to see fewer."
-              )}`}
+            {t("Documents: {{ documents }}. Connections: {{ connections }}.", {
+              documents: nodes.length,
+              connections: edges.length,
+            })}
+            {graph?.truncated && (
+              <>
+                {" "}
+                {t(
+                  "Only the most recently updated documents are shown. Choose a collection to see fewer."
+                )}
+              </>
+            )}
           </Text>
           <Details>
             <summary>{t("Documents in this graph")}</summary>
@@ -217,7 +240,7 @@ function Graph() {
       )}
     </Scene>
   );
-}
+});
 
 const Toolbar = styled.div`
   display: flex;
@@ -295,4 +318,4 @@ const Details = styled.details`
   }
 `;
 
-export default observer(Graph);
+export default Graph;

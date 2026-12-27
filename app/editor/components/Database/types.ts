@@ -46,6 +46,8 @@ export interface LayoutProps {
    * for a reader that cannot edit the document of the view.
    */
   onViewChange?: (patch: Partial<DatabaseView>) => void;
+  /** The ids of the rows that were added a moment ago, which fade in. */
+  newRowIds: ReadonlySet<string>;
   /** The rows for the documents nested in a document, for sub-items. */
   childRows: (documentId: string) => Row[];
 }

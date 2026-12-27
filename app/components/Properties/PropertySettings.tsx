@@ -72,6 +72,13 @@ export const PropertySettings = observer(function PropertySettings_({
     [collection, definition.id, t]
   );
 
+  const handleRelationChange = React.useCallback(
+    (relation: RelationConfig) => {
+      void save({ relation });
+    },
+    [save]
+  );
+
   const handleNameBlur = () => {
     const next = name.trim();
     if (!next) {
@@ -275,7 +282,7 @@ export const PropertySettings = observer(function PropertySettings_({
           id={definition.id}
           collection={collection}
           relation={definition.relation}
-          onChange={(relation) => save({ relation })}
+          onChange={handleRelationChange}
         />
       )}
 
@@ -351,6 +358,30 @@ const RelationFields = observer(function RelationFields_({
   const isTwoWay = relation?.twoWay ?? !!relation?.pairedWith;
   const canPair = !!targetId && targetId !== collection.id;
 
+  // The server reads the collection and whether the relation shows on both
+  // sides. It keeps the pairing itself, so that is never sent from here. A
+  // relation that points elsewhere starts one-way, as showing it there may
+  // need rights that the user does not have on the new collection.
+  const handleTargetChange = React.useCallback(
+    (event: React.ChangeEvent<HTMLSelectElement>) => {
+      onChange({
+        collectionId: event.currentTarget.value || undefined,
+        twoWay: false,
+      });
+    },
+    [onChange]
+  );
+
+  const handleTwoWayChange = React.useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      onChange({
+        collectionId: targetId || undefined,
+        twoWay: canPair && event.currentTarget.checked,
+      });
+    },
+    [onChange, targetId, canPair]
+  );
+
   return (
     <>
       <Field>
@@ -360,9 +391,7 @@ const RelationFields = observer(function RelationFields_({
         <SelectField
           id={`relation-target-${id}`}
           value={targetId}
-          onChange={(event) =>
-            onChange({ collectionId: event.currentTarget.value || undefined })
-          }
+          onChange={handleTargetChange}
         >
           <option value="">{t("Any document")}</option>
           {collections.orderedData.map((item) => (
@@ -386,12 +415,7 @@ const RelationFields = observer(function RelationFields_({
             type="checkbox"
             checked={canPair && isTwoWay}
             disabled={!canPair}
-            onChange={(event) =>
-              onChange({
-                collectionId: targetId,
-                twoWay: event.currentTarget.checked,
-              })
-            }
+            onChange={handleTwoWayChange}
           />
           {t("Show on related documents")}
         </CheckboxLabel>

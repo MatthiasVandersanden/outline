@@ -624,9 +624,7 @@ const RelationPicker = observer(function RelationPicker_({
   // The documents of the related collection are offered before a search.
   React.useEffect(() => {
     if (open && targetId) {
-      void documents
-        .fetchPage({ collectionId: targetId })
-        .catch(() => undefined);
+      void documents.fetchRelationOptions(targetId).catch(() => undefined);
     }
   }, [documents, open, targetId]);
 

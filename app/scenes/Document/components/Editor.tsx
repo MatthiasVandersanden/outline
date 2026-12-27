@@ -43,9 +43,7 @@ import { decodeURIComponentSafe } from "~/utils/urls";
 import MultiplayerEditor from "./AsyncMultiplayerEditor";
 import { CoverPicker } from "./DocumentCover";
 import DocumentMeta from "./DocumentMeta";
-import { DocumentProperties, DocumentPropertyAdd } from "./DocumentProperties";
 import { DocumentReactions } from "./DocumentReactions";
-import { DocumentTags } from "./DocumentTags";
 import DocumentTitle from "./DocumentTitle";
 import { first } from "es-toolkit/compat";
 import useShare from "@shared/hooks/useShare";
@@ -285,19 +283,8 @@ function DocumentEditor(props: Props) {
       ) : null}
       {!shareId && user && document instanceof Document && !rest.template && (
         <TitleExtras align="center" wrap>
-          <DocumentTags
-            document={document}
-            canUpdate={can.update && document.isActive}
-          />
-          <DocumentPropertyAdd document={document} />
           <DocumentReactions document={document} />
         </TitleExtras>
-      )}
-      {!shareId && user && document instanceof Document && !rest.template && (
-        <DocumentProperties
-          document={document}
-          canUpdate={can.update && document.isActive && !document.isLocked}
-        />
       )}
       {/* The editor core loads lazily and can suspend after the title and
           meta above have mounted. A nested boundary prevents that suspension
@@ -347,7 +334,7 @@ function DocumentEditor(props: Props) {
   );
 }
 
-// The tags and reactions, in the space between the meta line and the content.
+// The reactions, in the space between the meta line and the content.
 const TitleExtras = styled(Flex)`
   position: relative;
   z-index: 1;

@@ -11,6 +11,7 @@ import styled from "styled-components";
 import { SidebarSection, UserPreference } from "@shared/types";
 import { metaDisplay } from "@shared/utils/keyboard";
 import Flex from "~/components/Flex";
+import { NetworkIcon } from "~/components/Icons/NetworkIcon";
 import Scrollable from "~/components/Scrollable";
 import { navigateToImport } from "~/actions/definitions/navigation";
 import { inviteUser } from "~/actions/definitions/users";
@@ -20,7 +21,6 @@ import usePolicy from "~/hooks/usePolicy";
 import useStores from "~/hooks/useStores";
 import TeamMenu from "~/menus/TeamMenu";
 import * as Scenes from "~/routes/scenes";
-import { NetworkIcon } from "~/components/Icons/NetworkIcon";
 import { graphPath, homePath, searchPath } from "~/utils/routeHelpers";
 import TeamLogo from "../TeamLogo";
 import Tooltip from "../Tooltip";
@@ -34,6 +34,7 @@ import { DraftsLink } from "./components/DraftsLink";
 import DragPlaceholder from "./components/DragPlaceholder";
 import { DismissableSidebarAction } from "./components/DismissableSidebarAction";
 import HistoryNavigation from "./components/HistoryNavigation";
+import { MoreLinks } from "./components/MoreLinks";
 import { PersonalDocs } from "./components/PersonalDocs";
 import Section from "./components/Section";
 import SharedWithMe from "./components/SharedWithMe";
@@ -136,12 +137,6 @@ function AppSidebar() {
               onClickIntent={Scenes.Search.preload}
             />
             {can.createDocument && <DraftsLink />}
-            <SidebarLink
-              to={graphPath()}
-              icon={<NetworkIcon />}
-              label={t("Graph")}
-              onClickIntent={Scenes.Graph.preload}
-            />
           </Section>
         </Overflow>
         <Scrollable flex shadow ref={setScrollArea}>
@@ -166,14 +161,22 @@ function AppSidebar() {
               </SidebarNavigationProvider>
               <Section>
                 {can.createDocument && <TrashLink />}
-                <DismissableSidebarAction
-                  id="sidebar-import-hidden"
-                  action={navigateToImport}
-                />
-                <DismissableSidebarAction
-                  id="sidebar-invite-hidden"
-                  action={inviteUser}
-                />
+                <MoreLinks>
+                  <SidebarLink
+                    to={graphPath()}
+                    icon={<NetworkIcon />}
+                    label={t("Graph")}
+                    onClickIntent={Scenes.Graph.preload}
+                  />
+                  <DismissableSidebarAction
+                    id="sidebar-import-hidden"
+                    action={navigateToImport}
+                  />
+                  <DismissableSidebarAction
+                    id="sidebar-invite-hidden"
+                    action={inviteUser}
+                  />
+                </MoreLinks>
               </Section>
             </DynamicContent>
           </SidebarScrollProvider>

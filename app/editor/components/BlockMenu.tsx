@@ -1,7 +1,7 @@
-import { DocumentIcon, ShapesIcon } from "outline-icons";
+import { DocumentIcon, MoreIcon, ShapesIcon } from "outline-icons";
 import { cloneDeep } from "es-toolkit/compat";
 import { observer } from "mobx-react";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/components/Icon";
 import type { MenuItem } from "@shared/editor/types";
@@ -10,6 +10,7 @@ import { TextHelper } from "@shared/utils/TextHelper";
 import useCurrentUser from "~/hooks/useCurrentUser";
 import useStores from "~/hooks/useStores";
 import getMenuItems from "../menus/block";
+import { basicBlockItems } from "../menus/blockGroups";
 import { useEditor } from "./EditorContext";
 import type { Props as SuggestionsMenuProps } from "./SuggestionsMenu";
 import SuggestionsMenu from "./SuggestionsMenu";
@@ -111,20 +112,50 @@ function useTemplateMenuItem(isActive: boolean): MenuItem | undefined {
 type Props = Omit<SuggestionsMenuProps, "renderMenuItem" | "items"> &
   Required<Pick<SuggestionsMenuProps, "embeds">>;
 
+/** Shared, so that the short menu gets the same empty list each time. */
+const noEmbeds: Props["embeds"] = [];
+
+/**
+ * The menu that inserts a block, opened with a slash. Without a search it
+ * shows the basic blocks and an item that reveals all of them; a search
+ * always looks through every block.
+ */
 function BlockMenu(props: Props) {
   const { t } = useTranslation();
   const { elementRef } = useEditor();
   const templateMenuItem = useTemplateMenuItem(props.isActive);
+  const [showsAll, setShowsAll] = useState(false);
+
+  // Every time the menu opens, it starts with the short list.
+  if (!props.isActive && showsAll) {
+    setShowsAll(false);
+  }
+
+  const isShort = !showsAll && !props.search;
 
   const items = useMemo(() => {
     const baseItems = getMenuItems(t, elementRef);
+
+    if (isShort) {
+      return [
+        ...basicBlockItems(baseItems),
+        { name: "separator" },
+        {
+          name: "noop",
+          title: t("More"),
+          icon: <MoreIcon />,
+          keepOpen: true,
+          onClick: () => setShowsAll(true),
+        },
+      ] satisfies MenuItem[];
+    }
 
     if (!templateMenuItem) {
       return baseItems;
     }
 
     return [...baseItems, { name: "separator" } as MenuItem, templateMenuItem];
-  }, [t, elementRef, templateMenuItem]);
+  }, [t, elementRef, templateMenuItem, isShort]);
 
   const renderMenuItem = useCallback<SuggestionsMenuProps["renderMenuItem"]>(
     (item, _index, options) => (
@@ -142,6 +173,7 @@ function BlockMenu(props: Props) {
   return (
     <SuggestionsMenu
       {...props}
+      embeds={isShort ? noEmbeds : props.embeds}
       filterable
       trigger="/"
       renderMenuItem={renderMenuItem}

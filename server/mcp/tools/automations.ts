@@ -1,6 +1,6 @@
-import { isEqual } from "es-toolkit";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import automationUpdater from "@server/commands/automationUpdater";
 import automationValidator, {
   toStoredActions,
 } from "@server/commands/automationValidator";
@@ -179,58 +179,10 @@ export function automationTools(server: McpServer, scopes: string[]) {
       withTracing("update_automation", async (input, context) => {
         try {
           const ctx = buildAPIContext(context);
-          const { user } = ctx.auth;
-
-          const automation = await sequelize.transaction(
-            async (transaction) => {
-              ctx.transaction = transaction;
-
-              const automation = await Automation.findOne({
-                where: { id: input.id, teamId: user.teamId },
-                transaction,
-                lock: transaction.LOCK.NO_KEY_UPDATE,
-                rejectOnEmpty: true,
-              });
-              const collection = await Collection.findByPk(
-                automation.collectionId,
-                { userId: user.id, rejectOnEmpty: true, transaction }
-              );
-              authorize(user, "update", collection);
-
-              const isSwitchedOn =
-                input.enabled === true && !automation.enabled;
-              const isRedefined =
-                (!!input.trigger &&
-                  !isEqual(input.trigger, automation.trigger)) ||
-                (!!input.actions &&
-                  !isEqual(input.actions, automation.actions));
-
-              // The automation acts as the user who decided what it does, or
-              // who switched it back on, and it is checked with the
-              // permissions of that user. This mirrors automations.update.
-              if (isRedefined || isSwitchedOn) {
-                const validated = await automationValidator(ctx, {
-                  collection,
-                  trigger: input.trigger ?? automation.trigger,
-                  actions: input.actions ?? automation.actions,
-                });
-                automation.trigger = validated.trigger;
-                automation.actions = toStoredActions(validated.actions);
-                automation.actorId = user.id;
-              }
-              if (input.name !== undefined) {
-                automation.name = input.name;
-              }
-              if (input.enabled !== undefined) {
-                automation.enabled = input.enabled;
-              }
-              if (automation.enabled) {
-                automation.disabledReason = null;
-              }
-
-              return automation.saveWithCtx(ctx);
-            }
-          );
+          const automation = await sequelize.transaction((transaction) => {
+            ctx.transaction = transaction;
+            return automationUpdater(ctx, input);
+          });
 
           return success(presentAutomation(automation));
         } catch (message) {

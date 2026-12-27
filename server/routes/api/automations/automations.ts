@@ -1,5 +1,5 @@
 import Router from "@koa/router";
-import { isEqual } from "es-toolkit";
+import automationUpdater from "@server/commands/automationUpdater";
 import automationValidator, {
   toStoredActions,
 } from "@server/commands/automationValidator";
@@ -88,50 +88,7 @@ router.post(
   validate(T.AutomationsUpdateSchema),
   transaction(),
   async (ctx: Context<T.AutomationsUpdateReq>) => {
-    const { id, name, enabled, trigger, actions } = ctx.input.body;
-    const { user } = ctx.auth;
-    const { transaction } = ctx;
-
-    const automation = await Automation.findOne({
-      where: { id, teamId: user.teamId },
-      transaction,
-      lock: transaction.LOCK.NO_KEY_UPDATE,
-      rejectOnEmpty: true,
-    });
-    const collection = await Collection.findByPkWithCtx(
-      ctx,
-      automation.collectionId
-    );
-    authorize(user, "update", collection);
-
-    const isSwitchedOn = enabled === true && !automation.enabled;
-    const isRedefined =
-      (!!trigger && !isEqual(trigger, automation.trigger)) ||
-      (!!actions && !isEqual(actions, automation.actions));
-
-    // The automation acts as the user who decided what it does, or who
-    // switched it back on, and it is checked with the permissions of that user.
-    if (isRedefined || isSwitchedOn) {
-      const validated = await automationValidator(ctx, {
-        collection,
-        trigger: trigger ?? automation.trigger,
-        actions: actions ?? automation.actions,
-      });
-      automation.trigger = validated.trigger;
-      automation.actions = toStoredActions(validated.actions);
-      automation.actorId = user.id;
-    }
-    if (name !== undefined) {
-      automation.name = name;
-    }
-    if (enabled !== undefined) {
-      automation.enabled = enabled;
-    }
-    if (automation.enabled) {
-      automation.disabledReason = null;
-    }
-
-    await automation.saveWithCtx(ctx);
+    const automation = await automationUpdater(ctx, ctx.input.body);
 
     ctx.body = {
       data: presentAutomation(automation),

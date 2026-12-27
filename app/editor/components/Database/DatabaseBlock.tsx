@@ -1,9 +1,10 @@
+import { findLastIndex } from "es-toolkit/compat";
 import { observer } from "mobx-react";
 import { PlusIcon, SettingsIcon } from "outline-icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import styled from "styled-components";
+import styled, { css } from "styled-components";
 import { v4 as uuidv4 } from "uuid";
 import { EditorStyleHelper } from "@shared/editor/styles/EditorStyleHelper";
 import type { ComponentProps } from "@shared/editor/types";
@@ -41,7 +42,16 @@ import {
   useViewTypeNames,
 } from "./ViewControls";
 import type { LayoutProps } from "./types";
+import { migrateTimelineView } from "./timelineView";
 import { useDatabaseRows } from "./useDatabaseRows";
+import { useNewRowIds } from "./useNewRowIds";
+import {
+  defaultHiddenProperties,
+  initialRowCount,
+  isLimitedView,
+  limitRows,
+  rowCountStep,
+} from "./viewDefaults";
 
 /** The layout component of each kind of view. */
 const layouts: Record<DatabaseViewType, React.ComponentType<LayoutProps>> = {
@@ -88,14 +98,19 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
   const { t } = useTranslation();
   const { documents, policies, users, dialogs } = useStores();
   const typeNames = useViewTypeNames();
-  const stored = React.useMemo(
-    () => sanitizeDatabaseAttrs(node.attrs),
-    [node.attrs]
-  );
+  const stored = React.useMemo(() => {
+    // A timeline view from before timelines could be grouped is read in
+    // the shape of today, and is stored in it with the next change.
+    const sanitized = sanitizeDatabaseAttrs(node.attrs);
+    return { ...sanitized, views: sanitized.views.map(migrateTimelineView) };
+  }, [node.attrs]);
   const [local, setLocal] = React.useState<DatabaseAttrs | null>(null);
   const attrs = isEditable ? stored : (local ?? stored);
   const [activeId, setActiveId] = React.useState(attrs.views[0].id);
   const [isAddingView, setAddingView] = React.useState(false);
+
+  // The number of rows that each view shows, raised by "Show more".
+  const [limits, setLimits] = React.useState<Record<string, number>>({});
   const activeView =
     attrs.views.find((item) => item.id === activeId) ?? attrs.views[0];
 
@@ -104,9 +119,14 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
     definitions,
     rows,
     isSourceMissing,
+    isLoaded,
     childRows,
     createRow,
   } = useDatabaseRows(attrs, documentId);
+  const newRowIds = useNewRowIds(
+    rows.map((row) => row.id),
+    isLoaded
+  );
   const can = collection ? policies.abilities(collection.id) : undefined;
   const canManage = !!can?.update;
   const canCreate = !!can?.createDocument;
@@ -159,6 +179,21 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
   }, [documents, missingRelated]);
 
   const visibleRows = applyView(rows, definitions, activeView);
+  const rowLimit = limits[activeView.id] ?? initialRowCount;
+  const isLimited = isLimitedView(activeView.type);
+  const limited = isLimited
+    ? limitRows(visibleRows, rowLimit)
+    : { rows: visibleRows, hiddenCount: 0 };
+
+  // A row that was added a moment ago raises the limit when it lands past it,
+  // so that it does not seem lost.
+  if (limited.hiddenCount && newRowIds.size) {
+    const last = findLastIndex(visibleRows, (row) => newRowIds.has(row.id));
+
+    if (last >= rowLimit) {
+      setLimits({ ...limits, [activeView.id]: last + 1 });
+    }
+  }
   const columns = definitions.filter(
     (definition) => !activeView.hidden.includes(definition.id)
   );
@@ -209,7 +244,13 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
     const id = uuidv4().replace(/-/g, "").slice(0, 10);
     update({
       ...attrs,
-      views: [...attrs.views, createView(id, typeNames[type], type)],
+      views: [
+        ...attrs.views,
+        {
+          ...createView(id, typeNames[type], type),
+          hidden: defaultHiddenProperties(definitions.map((item) => item.id)),
+        },
+      ],
     });
     setActiveId(id);
     setAddingView(false);
@@ -222,6 +263,10 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
     }
     update({ ...attrs, views });
     setActiveId(views[0].id);
+  };
+
+  const handleShowMore = () => {
+    setLimits({ ...limits, [activeView.id]: rowLimit + rowCountStep });
   };
 
   const handleAutomations = () => {
@@ -242,7 +287,7 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
   const Layout = layouts[activeView.type];
   const layout: LayoutProps | undefined = collection
     ? {
-        rows: visibleRows,
+        rows: limited.rows,
         columns,
         definitions,
         view: activeView,
@@ -252,6 +297,7 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
         onCreate: (row) =>
           createRow({ templateId: activeView.templateId, ...row }),
         onViewChange: isEditable ? updateView : undefined,
+        newRowIds,
         childRows,
       }
     : undefined;
@@ -266,8 +312,12 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
       contentEditable={false}
       data-interactive
     >
-      <Toolbar>
-        <Tabs role="tablist" aria-label={t("Views")}>
+      <Toolbar $single={attrs.views.length === 1}>
+        <Tabs
+          role="tablist"
+          aria-label={t("Views")}
+          $single={attrs.views.length === 1}
+        >
           {attrs.views.map((item) => (
             <Tab
               key={item.id}
@@ -455,6 +505,13 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
       ) : (
         <Layout key={activeView.id} {...layout} />
       )}
+      {layout && !isSourceMissing && limited.hiddenCount > 0 && (
+        <ShowMore onClick={handleShowMore}>
+          {t("Show more ({{ number }} not shown)", {
+            number: limited.hiddenCount,
+          })}
+        </ShowMore>
+      )}
       {layout &&
         !isSourceMissing &&
         activeView.type !== DatabaseViewType.Form && (
@@ -471,7 +528,7 @@ export const DatabaseBlock = observer(function DatabaseBlock_({
 });
 
 const Wrapper = styled.div`
-  margin: 0.75em 0;
+  margin: 1em 0;
   padding: 0 0 6px;
   border-radius: 4px;
   cursor: default;
@@ -488,7 +545,7 @@ const Wrapper = styled.div`
   }
 `;
 
-const Toolbar = styled.div`
+const Toolbar = styled.div<{ $single: boolean }>`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -496,14 +553,52 @@ const Toolbar = styled.div`
   gap: 0 12px;
   margin-bottom: 8px;
   border-bottom: 1px solid ${s("divider")};
+  transition: border-color 150ms ease;
+
+  ${(props) =>
+    props.$single &&
+    css`
+      border-bottom-color: transparent;
+
+      ${Wrapper}:hover &,
+      ${Wrapper}:focus-within & {
+        border-bottom-color: ${s("divider")};
+      }
+
+      @media (hover: none) {
+        border-bottom-color: ${s("divider")};
+      }
+    `}
 `;
 
-const Tabs = styled.div`
+// The tab of the only view of a database says nothing new, so it stays out of
+// sight until the pointer or the focus is on the database.
+const Tabs = styled.div<{ $single: boolean }>`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   min-width: 0;
+
+  ${(props) =>
+    props.$single &&
+    css`
+      > [role="tab"] {
+        opacity: 0;
+        transition: opacity 150ms ease;
+      }
+
+      ${Wrapper}:hover & > [role="tab"],
+      ${Wrapper}:focus-within & > [role="tab"] {
+        opacity: 1;
+      }
+
+      @media (hover: none) {
+        > [role="tab"] {
+          opacity: 1;
+        }
+      }
+    `}
 `;
 
 const Tools = styled.div`
@@ -602,6 +697,26 @@ const Notice = styled.div`
   padding: 16px 8px;
   color: ${s("textTertiary")};
   font-size: 14px;
+`;
+
+const ShowMore = styled(NudeButton)`
+  width: auto;
+  height: 28px;
+  margin-top: 4px;
+  padding: 0 8px;
+  border-radius: 4px;
+  color: ${s("textSecondary")};
+  font-size: 13px;
+  font-weight: 500;
+
+  &:hover {
+    background: ${s("backgroundSecondary")};
+    color: ${s("text")};
+  }
+
+  @media print {
+    display: none;
+  }
 `;
 
 const Count = styled.div`

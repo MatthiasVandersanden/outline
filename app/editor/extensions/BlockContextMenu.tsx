@@ -5,8 +5,8 @@ import type { EditorView } from "prosemirror-view";
 import { getEventTargetElement } from "@shared/editor/lib/eventTarget";
 import type { WidgetProps } from "@shared/editor/lib/Extension";
 import Extension from "@shared/editor/lib/Extension";
-import type { MenuPosition } from "../components/BlockContextMenu";
-import { BlockContextMenu } from "../components/BlockContextMenu";
+import type { MenuPosition } from "~/editor/components/BlockContextMenu";
+import { BlockContextMenu } from "~/editor/components/BlockContextMenu";
 
 /**
  * The elements that keep the menu of the browser: links, form controls,
@@ -17,10 +17,19 @@ const nativeTargets =
 
 /**
  * Opens a menu with the actions for a block when it is right-clicked. The
- * menu of the browser stays for selected text, so that copying and spelling
- * suggestions keep working, and it opens anywhere with the Shift key held.
+ * menu of the browser stays for a selection, so that copying and spelling
+ * suggestions keep working, for touch and pen, where a long press selects
+ * text, and it opens anywhere with the Shift key held.
  */
 export default class BlockContextMenuExtension extends Extension {
+  constructor(options: Partial<object> = {}) {
+    super(options);
+    makeObservable(this);
+  }
+
+  @observable
+  position: MenuPosition | undefined = undefined;
+
   get name() {
     return "block-context-menu";
   }
@@ -37,14 +46,6 @@ export default class BlockContextMenuExtension extends Extension {
     ];
   }
 
-  constructor(options: Partial<object> = {}) {
-    super(options);
-    makeObservable(this);
-  }
-
-  @observable
-  position: MenuPosition | undefined = undefined;
-
   widget = ({ rtl }: WidgetProps) => (
     <Observer>
       {() => (
@@ -60,13 +61,14 @@ export default class BlockContextMenuExtension extends Extension {
 
   private handleContextMenu = action(
     (view: EditorView, event: MouseEvent): boolean => {
-      const current = view.state.selection;
-
-      // Selected text keeps the menu of the browser, a selected node does not.
+      // Any selection keeps the menu of the browser: text, a node or all.
+      if (!view.editable || event.shiftKey || !view.state.selection.empty) {
+        return false;
+      }
       if (
-        !view.editable ||
-        event.shiftKey ||
-        (current instanceof TextSelection && !current.empty)
+        typeof PointerEvent !== "undefined" &&
+        event instanceof PointerEvent &&
+        (event.pointerType === "touch" || event.pointerType === "pen")
       ) {
         return false;
       }
@@ -83,7 +85,24 @@ export default class BlockContextMenuExtension extends Extension {
       }
 
       const selection = TextSelection.near(view.state.doc.resolve(found.pos));
-      if (!selection.$from.parent.isTextblock) {
+      const { $from } = selection;
+      if (!$from.parent.isTextblock || $from.depth === 0) {
+        return false;
+      }
+
+      // A click in the padding of the page or below the last block resolves
+      // to the nearest block. The menu only opens for a click on the block.
+      const block = view.nodeDOM($from.before($from.depth));
+      if (!(block instanceof HTMLElement)) {
+        return false;
+      }
+      const box = block.getBoundingClientRect();
+      if (
+        event.clientX < box.left ||
+        event.clientX > box.right ||
+        event.clientY < box.top ||
+        event.clientY > box.bottom
+      ) {
         return false;
       }
 

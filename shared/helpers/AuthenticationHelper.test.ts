@@ -73,6 +73,16 @@ describe("AuthenticationHelper", () => {
         expect(canAccess("/api/users.create", scopes)).toBe(false);
       });
 
+      it("read scopes grant access to the graph and the tags of documents", async () => {
+        for (const scopes of [["read"], ["documents:read"]]) {
+          expect(canAccess("/api/documents.graph", scopes)).toBe(true);
+          expect(canAccess("/api/documents.tags", scopes)).toBe(true);
+        }
+        expect(canAccess("/api/documents.graph", ["collections:read"])).toBe(
+          false
+        );
+      });
+
       it("collections read scope grants access to membership listing", async () => {
         const scopes = ["collections:read"];
 

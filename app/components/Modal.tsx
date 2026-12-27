@@ -11,7 +11,6 @@ import NudeButton from "~/components/NudeButton";
 import Scrollable from "~/components/Scrollable";
 import Text from "~/components/Text";
 import useMobile from "~/hooks/useMobile";
-import usePrevious from "~/hooks/usePrevious";
 import { fadeAndScaleIn, fadeIn, fadeOut } from "~/styles/animations";
 import Desktop from "~/utils/Desktop";
 import ErrorBoundary from "./ErrorBoundary";
@@ -38,7 +37,6 @@ const Modal: React.FC<Props> = ({
   height,
   onRequestClose,
 }: Props) => {
-  const wasOpen = usePrevious(isOpen);
   const isMobile = useMobile();
   const { t } = useTranslation();
   const resolvedTitle = title ?? t("Untitled");
@@ -49,10 +47,8 @@ const Modal: React.FC<Props> = ({
     onRequestClose();
   }, [dialog, onRequestClose]);
 
-  if (!isOpen && !wasOpen) {
-    return null;
-  }
-
+  // The dialog renders nothing while it is closed, and keeps its content for
+  // the length of the closing animation.
   return (
     <Dialog.Root open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
@@ -132,14 +128,30 @@ const StyledOverlay = styled(Dialog.Overlay)`
   z-index: ${depths.overlay};
   animation: ${fadeIn} 200ms ease;
 
+  // A modal that is closing must not catch the click meant for the page.
   &[data-state="closed"] {
     animation: ${fadeOut} 150ms ease;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    &[data-state="closed"] {
+      animation: none;
+    }
   }
 `;
 
 const StyledContent = styled(Dialog.Content)`
   &[data-state="closed"] {
     animation: ${fadeOut} 150ms ease;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &[data-state="closed"] {
+      animation: none;
+    }
   }
 
   position: fixed;
@@ -156,6 +168,10 @@ const StyledContent = styled(Dialog.Content)`
 
 const Mobile = styled.div`
   animation: ${fadeAndScaleIn} 250ms ease;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 
   position: absolute;
   top: 0;
@@ -256,6 +272,10 @@ const Wrapper = styled.div<{
   $height?: number | string;
 }>`
   animation: ${fadeAndScaleIn} 250ms ease;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 
   // Move taller modals up so that they remain within the viewport.
   margin-top: ${(props) =>

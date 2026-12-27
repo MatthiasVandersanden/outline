@@ -23,6 +23,7 @@ interface Result {
   collectionId: string;
   propertyDefinitions: PropertyDefinition[];
   total: number;
+  truncated: boolean;
   rows: {
     id: string;
     title: string;
@@ -71,6 +72,7 @@ describe("list_database_rows", () => {
       "words",
     ]);
     expect(data.total).toEqual(2);
+    expect(data.truncated).toEqual(false);
     expect(data.rows.map((row) => row.title)).toEqual(["C", "A"]);
     expect(data.rows[0].properties).toEqual({ status: "done", words: 900 });
     expect(data.rows[0].url).toMatch(/^https?:\/\//);

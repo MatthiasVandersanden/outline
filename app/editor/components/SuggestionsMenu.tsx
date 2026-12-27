@@ -385,6 +385,13 @@ function SuggestionsMenu<T extends MenuItem>(props: Props<T>) {
         return;
       }
 
+      // An item that changes what the menu shows leaves the trigger text,
+      // the selection and the menu as they are.
+      if ("keepOpen" in item && item.keepOpen) {
+        item.onClick?.();
+        return;
+      }
+
       props.onSelect?.(item);
 
       const attrs = typeof item.attrs === "function" ? undefined : item.attrs;

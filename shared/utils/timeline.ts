@@ -1,7 +1,5 @@
 import { TimelineScale } from "../types";
 
-export { TimelineScale };
-
 const millisecondsPerDay = 86400000;
 
 /** The first and the last day of a bar on a timeline, as day numbers. */
@@ -178,14 +176,6 @@ export interface TimelineDependency {
   to: string;
 }
 
-/** A row as far as its dependencies are concerned. */
-interface DependentRow {
-  /** The id of the row. */
-  id: string;
-  /** The property values of the row. */
-  properties: Record<string, unknown>;
-}
-
 /**
  * The dependencies between the rows of a timeline. A row waits for the rows
  * that its relation property names.
@@ -287,8 +277,6 @@ export interface TimelinePoint {
 export interface DependencyPathOptions {
   /** How far the arrow runs straight out of and into a bar. */
   stub: number;
-  /** The radius of the corners. */
-  radius: number;
   /** The height of a row, to pass between two rows. */
   rowHeight: number;
 }
@@ -342,7 +330,14 @@ export function dependencyPoints(
  * @returns the `d` attribute of the path.
  */
 export function roundedPath(points: TimelinePoint[], radius: number): string {
-  if (!points.length) {
+  // A point without a position, such as one measured before layout, would
+  // make the whole path invalid.
+  if (
+    !points.length ||
+    points.some(
+      (point) => !Number.isFinite(point.x) || !Number.isFinite(point.y)
+    )
+  ) {
     return "";
   }
 
@@ -375,4 +370,12 @@ export function roundedPath(points: TimelinePoint[], radius: number): string {
     );
   }
   return parts.join(" ");
+}
+
+/** A row as far as its dependencies are concerned. */
+interface DependentRow {
+  /** The id of the row. */
+  id: string;
+  /** The property values of the row. */
+  properties: Record<string, unknown>;
 }

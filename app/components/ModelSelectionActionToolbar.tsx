@@ -59,7 +59,7 @@ const Toolbar = observer(function Toolbar_({
     dangerous: action.dangerous,
     visible: action.visible ? resolve<boolean>(action.visible, context) : true,
     perform: async () => {
-      const openModals = dialogs.modalStack.size;
+      const openModals = dialogs.openModalCount;
       await performAction(action, context);
 
       // `openModal` adds to the stack on a macrotask, so wait one before
@@ -70,7 +70,7 @@ const Toolbar = observer(function Toolbar_({
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 0);
       });
-      if (dialogs.modalStack.size <= openModals) {
+      if (dialogs.openModalCount <= openModals) {
         selection.clear();
       }
     },

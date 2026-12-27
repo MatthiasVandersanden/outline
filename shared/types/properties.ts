@@ -78,6 +78,12 @@ export interface RelationConfig {
    */
   pairedWith?: RelationPairing;
   /**
+   * The property that this relation mirrored until the pairing was switched
+   * off. The server sets it, so that the same property is used again when the
+   * pairing is switched back on.
+   */
+  unpairedFrom?: RelationPairing;
+  /**
    * Sent with a change of the property to show the relation on the related
    * documents too, or to stop doing so. It is not stored.
    */

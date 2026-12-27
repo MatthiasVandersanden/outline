@@ -48,6 +48,7 @@ import Text from "~/components/Text";
 import Tooltip from "~/components/Tooltip";
 import { DocumentPicker } from "../DocumentPicker";
 import { defaultChart } from "./ChartLayout";
+import { oneColor, timelineGroupPatch } from "./timelineView";
 
 /** A value that a filter can compare with, and how to show it. */
 export interface Choice {
@@ -677,7 +678,20 @@ export function ViewSettings({
           value={view.groupBy}
           options={groupable}
           none={isCategorized ? t("First select property") : t("No grouping")}
-          onChange={(groupBy) => onChange({ groupBy })}
+          onChange={(groupBy) =>
+            onChange(
+              type === DatabaseViewType.Timeline
+                ? timelineGroupPatch(
+                    view,
+                    groupBy,
+                    groupable.some(
+                      (item) =>
+                        item.id === groupBy && item.type === PropertyType.Select
+                    )
+                  )
+                : { groupBy }
+            )
+          }
         />
       )}
       {hasSubGroups && (isCategorized || view.groupBy) && (
@@ -728,8 +742,8 @@ export function ViewSettings({
             options={definitions.filter(
               (item) => item.type === PropertyType.Select
             )}
-            none={t("Same as the groups")}
-            onChange={(colorBy) => onChange({ colorBy })}
+            none={t("One color")}
+            onChange={(colorBy) => onChange({ colorBy: colorBy ?? oneColor })}
           />
           <PropertySelect
             id={`view-dependency-${view.id}`}

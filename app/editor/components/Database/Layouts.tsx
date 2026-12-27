@@ -29,6 +29,9 @@ import useStores from "~/hooks/useStores";
 import Tooltip from "~/components/Tooltip";
 import { fadeIn } from "~/styles/animations";
 import { Groups } from "./Groups";
+import { PagePreview } from "./PagePreview";
+import type { PreviewBlock } from "./previewBlocks";
+import { previewBlocks } from "./previewBlocks";
 import type { LayoutProps, Row } from "./types";
 
 /** The most properties shown on a card or a list row. */
@@ -273,7 +276,7 @@ const TableRows = observer(function TableRows_({
         return (
           <React.Fragment key={row.id}>
             <TableRow role="row">
-              <TableCell role="cell">
+              <TableCell role="cell" {...newRowProps(layout, row)}>
                 <TitleCell
                   row={row}
                   depth={depth}
@@ -282,7 +285,11 @@ const TableRows = observer(function TableRows_({
                 />
               </TableCell>
               {columns.map((definition) => (
-                <TableCell role="cell" key={definition.id}>
+                <TableCell
+                  role="cell"
+                  key={definition.id}
+                  {...newRowProps(layout, row)}
+                >
                   <Cell
                     row={row}
                     definition={definition}
@@ -291,7 +298,13 @@ const TableRows = observer(function TableRows_({
                   />
                 </TableCell>
               ))}
-              {canManage && <TableCell role="cell" aria-hidden />}
+              {canManage && (
+                <TableCell
+                  role="cell"
+                  aria-hidden
+                  {...newRowProps(layout, row)}
+                />
+              )}
             </TableRow>
             {isExpanded && (
               <TableRows
@@ -436,7 +449,10 @@ const ListRows = observer(function ListRows_({
     <>
       {rows.map((row) => (
         <React.Fragment key={row.id}>
-          <ListRow style={{ paddingInlineStart: 6 + depth * 20 }}>
+          <ListRow
+            style={{ paddingInlineStart: 6 + depth * 20 }}
+            {...newRowProps(layout, row)}
+          >
             <ListTitle to={row.document.path}>{row.title}</ListTitle>
             <ListValues>
               <RowSummary row={row} layout={layout} />
@@ -497,6 +513,24 @@ export const GalleryLayout = observer(function GalleryLayout_(
   const { canCreate, onCreate } = props;
   const { t } = useTranslation();
 
+  // A row without a cover of its own shows a small rendering of its page.
+  // When no row has either, the cards are shown without a cover area.
+  const previews = new Map<string, PreviewBlock[]>();
+  let hasCovers = false;
+
+  for (const row of props.rows) {
+    if (parseCover(row.document.coverImage)) {
+      hasCovers = true;
+      continue;
+    }
+    const blocks = previewBlocks(row.document.data);
+
+    if (blocks.length) {
+      previews.set(row.id, blocks);
+      hasCovers = true;
+    }
+  }
+
   return (
     <Groups layout={props}>
       {(rows, defaults) => (
@@ -504,29 +538,33 @@ export const GalleryLayout = observer(function GalleryLayout_(
           <Gallery>
             {rows.map((row) => {
               const cover = parseCover(row.document.coverImage);
+              const preview = previews.get(row.id);
 
               return (
-                <Card key={row.id}>
-                  <CardCover
-                    to={row.document.path}
-                    aria-label={t("Open {{ title }}", row)}
-                    style={
-                      cover?.type === "color"
-                        ? { background: cover.color }
-                        : undefined
-                    }
-                  >
-                    {cover?.type === "image" && (
-                      <img
-                        src={cover.url}
-                        alt=""
-                        loading="lazy"
-                        style={{
-                          objectPosition: `center ${row.document.coverPosition ?? 50}%`,
-                        }}
-                      />
-                    )}
-                  </CardCover>
+                <Card key={row.id} {...newRowProps(props, row)}>
+                  {hasCovers && (
+                    <CardCover
+                      to={row.document.path}
+                      aria-label={t("Open {{ title }}", row)}
+                      style={
+                        cover?.type === "color"
+                          ? { background: cover.color }
+                          : undefined
+                      }
+                    >
+                      {cover?.type === "image" && (
+                        <img
+                          src={cover.url}
+                          alt=""
+                          loading="lazy"
+                          style={{
+                            objectPosition: `center ${row.document.coverPosition ?? 50}%`,
+                          }}
+                        />
+                      )}
+                      {preview && <PagePreview blocks={preview} />}
+                    </CardCover>
+                  )}
                   <CardBody>
                     <CardTitle to={row.document.path}>{row.title}</CardTitle>
                     <RowSummary row={row} layout={props} />
@@ -535,7 +573,10 @@ export const GalleryLayout = observer(function GalleryLayout_(
               );
             })}
             {canCreate && (
-              <NewCard onClick={() => onCreate({ values: defaults })}>
+              <NewCard
+                $compact={!hasCovers}
+                onClick={() => onCreate({ values: defaults })}
+              >
                 <PlusIcon size={18} />
                 {t("New")}
               </NewCard>
@@ -641,12 +682,29 @@ export function EmptyState() {
 
 /** Fades in a row, a card or an entry that is added to a view. */
 export const rowEnter = css`
-  animation: ${fadeIn} 200ms ease;
+  &[data-new] {
+    animation: ${fadeIn} 200ms ease;
+  }
 
   @media (prefers-reduced-motion: reduce) {
-    animation: none;
+    &[data-new] {
+      animation: none;
+    }
   }
 `;
+
+/**
+ * The attribute that makes a row, a card or an entry fade in.
+ *
+ * @param layout the layout, which knows the rows that were just added.
+ * @param row the row.
+ * @returns the attribute for the element of the row.
+ */
+export const newRowProps = (layout: Pick<LayoutProps, "newRowIds">, row: Row) =>
+  layout.newRowIds.has(row.id) ? newRow : notNewRow;
+
+const newRow = { "data-new": "" };
+const notNewRow = {};
 
 /** A note inside a database view, for example that it has no rows. */
 export const Empty = styled.div`
@@ -931,7 +989,9 @@ const Card = styled.div`
 
 const CardCover = styled(Link)`
   display: block;
-  height: 96px;
+  height: 120px;
+  container-type: inline-size;
+  border-bottom: 1px solid ${s("divider")};
   background: ${s("backgroundSecondary")};
 
   img {
@@ -968,14 +1028,14 @@ export const CardTitle = styled(Link)`
   }
 `;
 
-const NewCard = styled(NudeButton)`
+const NewCard = styled(NudeButton)<{ $compact: boolean }>`
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 2px;
   width: 100%;
   height: auto;
-  min-height: 96px;
+  min-height: ${(props) => (props.$compact ? 40 : 96)}px;
   border: 1px dashed ${s("divider")};
   border-radius: 8px;
   color: ${s("textTertiary")};

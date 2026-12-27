@@ -229,29 +229,33 @@ export const Groups = observer(function Groups_({
               onToggle={() => toggle(group.key)}
             />
             <SlideDown open={!isCollapsed}>
-              {!subGroupBy || subGroupBy.id === groupBy.id
-                ? children(group.rows, defaults)
-                : groupRows(group.rows, subGroupBy).map((sub) => {
-                    const id = `${group.key}/${sub.key}`;
+              {() =>
+                !subGroupBy || subGroupBy.id === groupBy.id
+                  ? children(group.rows, defaults)
+                  : groupRows(group.rows, subGroupBy).map((sub) => {
+                      const id = `${group.key}/${sub.key}`;
 
-                    return (
-                      <SubGroup key={sub.key}>
-                        <GroupHeading
-                          definition={subGroupBy}
-                          group={sub}
-                          nested
-                          collapsed={collapsed.includes(id)}
-                          onToggle={() => toggle(id)}
-                        />
-                        <SlideDown open={!collapsed.includes(id)}>
-                          {children(sub.rows, {
-                            ...defaults,
-                            ...groupDefaults(subGroupBy, sub.key),
-                          })}
-                        </SlideDown>
-                      </SubGroup>
-                    );
-                  })}
+                      return (
+                        <SubGroup key={sub.key}>
+                          <GroupHeading
+                            definition={subGroupBy}
+                            group={sub}
+                            nested
+                            collapsed={collapsed.includes(id)}
+                            onToggle={() => toggle(id)}
+                          />
+                          <SlideDown open={!collapsed.includes(id)}>
+                            {() =>
+                              children(sub.rows, {
+                                ...defaults,
+                                ...groupDefaults(subGroupBy, sub.key),
+                              })
+                            }
+                          </SlideDown>
+                        </SubGroup>
+                      );
+                    })
+              }
             </SlideDown>
           </section>
         );

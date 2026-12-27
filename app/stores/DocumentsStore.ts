@@ -290,6 +290,18 @@ export default class DocumentsStore extends Store<Document> {
       return res.data;
     });
 
+  /**
+   * Load the first documents of a collection, which a relation picker offers
+   * before a search. Pickers that open at the same time share one request.
+   *
+   * @param collectionId the id of the collection.
+   * @returns the documents.
+   */
+  fetchRelationOptions = (collectionId: string): Promise<Document[]> =>
+    this.relationOptionRequests.run(collectionId, () =>
+      this.fetchPage({ collectionId })
+    );
+
   recentlyUpdatedInCollection = computedFn(
     (collectionId: string): Document[] =>
       orderBy(this.inCollection(collectionId), "updatedAt", "desc"),
@@ -931,4 +943,6 @@ export default class DocumentsStore extends Store<Document> {
   };
 
   private graphRequests = new KeyedCoalescedFetch<DocumentGraph>();
+
+  private relationOptionRequests = new KeyedCoalescedFetch<Document[]>();
 }

@@ -29,11 +29,20 @@ export interface DatabaseRows {
   rows: Row[];
   /** Whether the document that a linked view shows could not be loaded. */
   isSourceMissing: boolean;
+  /** Whether the rows were loaded, or loading them has failed. */
+  isLoaded: boolean;
   /** The rows for the documents nested in a document. */
   childRows: (documentId: string) => Row[];
   /** Adds a row to the block. */
   createRow: (row?: NewRow) => Promise<void>;
 }
+
+/** Names one set of rows to load, to tell whether it is the loaded one. */
+const loadKey = (
+  collectionId: string | undefined,
+  parentId: string | undefined,
+  scope: DatabaseScope
+) => `${scope}:${collectionId ?? ""}:${parentId ?? ""}`;
 
 function toRow(
   document: Document,
@@ -66,6 +75,7 @@ export function useDatabaseRows(
   const { documents, collections } = useStores();
   const { scope } = attrs;
   const [missingSourceId, setMissingSourceId] = React.useState<string>();
+  const [loadedKey, setLoadedKey] = React.useState<string>();
 
   // The document whose nested documents are the rows, if the scope has one.
   const parentId =
@@ -103,6 +113,7 @@ export function useDatabaseRows(
       return;
     }
     let cancelled = false;
+    const key = loadKey(collectionId, parentId, scope);
 
     const load = async () => {
       for (let page = 0; page < maxPages && !cancelled; page++) {
@@ -117,7 +128,13 @@ export function useDatabaseRows(
         }
       }
     };
-    load().catch(() => undefined);
+    load()
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) {
+          setLoadedKey(key);
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -189,6 +206,7 @@ export function useDatabaseRows(
     definitions,
     rows,
     isSourceMissing: !!sourceId && missingSourceId === sourceId,
+    isLoaded: loadedKey === loadKey(collectionId, parentId, scope),
     childRows,
     createRow,
   };

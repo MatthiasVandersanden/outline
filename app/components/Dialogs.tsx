@@ -15,7 +15,12 @@ function Dialogs() {
 
   // Close open modals when navigating to another page.
   usePathnameChange(() => {
-    dialogs.modalStack.forEach((modal) => modal.onClose?.());
+    dialogs.modalStack.forEach((modal) => {
+      // A modal that is closing has had its close handler called already.
+      if (modal.isOpen) {
+        modal.onClose?.();
+      }
+    });
     dialogs.closeAllModals();
   });
 
@@ -36,6 +41,10 @@ function Dialogs() {
             key={id}
             isOpen={modal.isOpen}
             onRequestClose={() => {
+              // Escape and a click outside both ask to close, in one event.
+              if (!dialogs.modalStack.get(id)?.isOpen) {
+                return;
+              }
               modal.onClose?.();
               dialogs.closeModal(id);
             }}

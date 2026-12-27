@@ -101,6 +101,11 @@ export type MenuItem = {
   skipIcon?: boolean;
   disabled?: boolean;
   onClick?: () => void;
+  /**
+   * Whether a menu stays open after the item is chosen. For an item that
+   * changes what the menu shows instead of acting on the document.
+   */
+  keepOpen?: boolean;
   /** Custom React content to render instead of a standard menu item */
   content?: React.ReactNode;
   /** Condition to check before preventing the submenu from closing */

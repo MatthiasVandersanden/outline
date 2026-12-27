@@ -11,7 +11,10 @@ import { normalizeTags } from "@shared/utils/tags";
 import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
 import { TextHelper } from "@server/models/helpers/TextHelper";
 import type { Context } from "@server/types";
-import documentRelationsSyncer from "./documentRelationsSyncer";
+import documentRelationsSyncer, {
+  lockRelatedDocuments,
+  relationCandidateIds,
+} from "./documentRelationsSyncer";
 
 type Props = {
   /** The existing document */
@@ -96,6 +99,22 @@ export default async function documentUpdater(
 ): Promise<Document> {
   const { user } = ctx.auth;
   const { transaction } = ctx;
+  const hasProperties =
+    properties !== undefined && Object.keys(properties).length > 0;
+
+  // A change of a two-way relation also writes the related documents. They
+  // are locked together with this document, in the order of their ids and
+  // before any other lock on a document, so that two updates of documents
+  // that relate to each other do not wait for each other.
+  if (hasProperties) {
+    await lockRelatedDocuments(transaction, {
+      teamId: document.teamId,
+      ids: [
+        document.id,
+        ...relationCandidateIds(properties, document.properties),
+      ],
+    });
+  }
   await Document.lockForStructureChange(document, transaction);
 
   const cId = collectionId || document.collectionId;
@@ -117,7 +136,28 @@ export default async function documentUpdater(
     insightsEnabled,
   });
 
-  if (properties !== undefined && Object.keys(properties).length) {
+  if (hasProperties) {
+    // The lock covers the properties as well as the text, for the API and for
+    // MCP alike. Only the other side of a two-way relation is still written
+    // in a locked document, see documentRelationsSyncer.
+    if (document.isLocked) {
+      throw ValidationError(
+        "The document is locked and its properties cannot be changed"
+      );
+    }
+
+    // The values are read again under the lock: the other side of a two-way
+    // relation writes them without touching this instance, and a value that
+    // was read earlier would undo that.
+    const stored = await Document.unscoped().findOne({
+      attributes: ["properties"],
+      where: { id: document.id },
+      transaction,
+      paranoid: false,
+      rejectOnEmpty: true,
+    });
+    document.set({ properties: stored.properties }, { raw: true });
+
     const collection = document.collectionId
       ? await Collection.unscoped().findOne({
           attributes: ["id", "propertyDefinitions"],

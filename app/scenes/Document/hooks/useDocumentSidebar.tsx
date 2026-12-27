@@ -28,6 +28,11 @@ export const DocumentHistory = lazyWithRetry(
   () => import("~/scenes/Document/components/History/History")
 );
 
+/** Lazy details sidebar, exported so that triggers can preload it. */
+export const DocumentDetails = lazyWithRetry(
+  () => import("~/scenes/Document/components/DocumentDetails")
+);
+
 interface DocumentSidebarContentProps {
   skipInitialAnimation?: boolean;
 }
@@ -60,7 +65,7 @@ const DocumentSidebarContent = observer(function DocumentSidebarContent({
     </SidebarLayout>
   );
 
-  // Both panels stay mounted so that switching between them keeps their state
+  // The panels stay mounted so that switching between them keeps their state
   // and does not re-suspend on the lazy chunk. Effects, and with them the MobX
   // reactions of observer components, are disposed while a panel is hidden.
   const inner = (
@@ -73,6 +78,11 @@ const DocumentSidebarContent = observer(function DocumentSidebarContent({
       <React.Activity mode={visiblePanel === "history" ? "visible" : "hidden"}>
         <React.Suspense fallback={fallback}>
           <DocumentHistory />
+        </React.Suspense>
+      </React.Activity>
+      <React.Activity mode={visiblePanel === "details" ? "visible" : "hidden"}>
+        <React.Suspense fallback={fallback}>
+          <DocumentDetails />
         </React.Suspense>
       </React.Activity>
     </Route>

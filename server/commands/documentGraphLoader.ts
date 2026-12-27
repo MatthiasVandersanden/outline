@@ -7,6 +7,7 @@ import {
   maxGraphDepth,
   maxGraphNodes,
 } from "@shared/types";
+import { relatedIds } from "@shared/utils/properties";
 import { Collection, Document, Relationship } from "@server/models";
 import { RelationshipType } from "@server/models/Relationship";
 import { authorize } from "@server/policies";
@@ -115,7 +116,7 @@ export async function documentGraphLoader(
     if (document.parentDocumentId) {
       add(document.id, document.parentDocumentId, GraphEdgeType.Parent);
     }
-    for (const target of relatedIds(document, collections)) {
+    for (const target of relationTargets(document, collections)) {
       add(document.id, target, GraphEdgeType.Relation);
     }
   }
@@ -193,7 +194,7 @@ async function loadCollections(
  * @param collections the collections that define the properties, by id.
  * @returns the ids of the related documents.
  */
-function relatedIds(
+function relationTargets(
   document: Document,
   collections: Map<string, Collection>
 ): string[] {
@@ -207,10 +208,7 @@ function relatedIds(
 
   return (collection.propertyDefinitions ?? [])
     .filter((definition) => definition.type === PropertyType.Relation)
-    .flatMap((definition) => {
-      const value = properties[definition.id];
-      return Array.isArray(value) ? value : [];
-    });
+    .flatMap((definition) => relatedIds(properties, definition.id));
 }
 
 /**
@@ -245,7 +243,9 @@ async function neighborIds(
       ...documents.flatMap((document) =>
         document.parentDocumentId ? [document.parentDocumentId] : []
       ),
-      ...documents.flatMap((document) => relatedIds(document, collections)),
+      ...documents.flatMap((document) =>
+        relationTargets(document, collections)
+      ),
     ]),
   ];
 }

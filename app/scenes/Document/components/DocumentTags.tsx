@@ -1,5 +1,5 @@
 import { observer } from "mobx-react";
-import { CloseIcon, PlusIcon } from "outline-icons";
+import { CloseIcon } from "outline-icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -13,11 +13,6 @@ import Flex from "~/components/Flex";
 import Input from "~/components/Input";
 import NudeButton from "~/components/NudeButton";
 import Text from "~/components/Text";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "~/components/primitives/Popover";
 import useStores from "~/hooks/useStores";
 import { tagPath } from "~/utils/routeHelpers";
 import Tooltip from "~/components/Tooltip";
@@ -32,39 +27,78 @@ interface Props {
   canUpdate: boolean;
 }
 
+/** The number of tags that show beneath the title before the rest is folded. */
+export const visibleTagCount = 3;
+
+interface ChipsProps {
+  /** The document to show the tags of. */
+  document: Document;
+}
+
 /**
- * The tags of a document, shown beneath its title. Each tag links to the list
- * of documents with that tag. A user that can update the document can add and
- * remove tags.
+ * The tags of a document as small chips in the line beneath its title. Each
+ * tag links to the list of documents with that tag. The first few show, and
+ * a button reveals the rest.
+ *
+ * @param props the document.
+ * @returns the chips, or null if the document has no tags.
+ */
+export const DocumentTagChips = observer(function DocumentTagChips_({
+  document,
+}: ChipsProps) {
+  const { t } = useTranslation();
+  const [showsAll, setShowsAll] = React.useState(false);
+  const { tags } = document;
+  const handleShowAll = React.useCallback(() => setShowsAll(true), []);
+
+  if (!tags.length) {
+    return null;
+  }
+
+  const shown = showsAll ? tags : tags.slice(0, visibleTagCount);
+  const hidden = tags.length - shown.length;
+
+  return (
+    <Chips data-document-tags>
+      {shown.map((tag) => (
+        <Chip key={tag} to={tagPath(tag)}>
+          #{tag}
+        </Chip>
+      ))}
+      {hidden > 0 && (
+        <Tooltip content={t("Show all tags")}>
+          <MoreChip aria-label={t("Show all tags")} onClick={handleShowAll}>
+            +{hidden}
+          </MoreChip>
+        </Tooltip>
+      )}
+    </Chips>
+  );
+});
+
+/**
+ * The tags of a document with the controls to change them, for the details
+ * panel. A user that can update the document can add and remove tags.
  *
  * @param props the document, and whether its tags can be changed.
- * @returns the tags, or null if there are none and they cannot be changed.
+ * @returns the tags and, for an editor, a field to add one.
  */
-export const DocumentTags = observer(function DocumentTags_({
+export const DocumentTagsEditor = observer(function DocumentTagsEditor_({
   document,
   canUpdate,
 }: Props) {
   const { t } = useTranslation();
   const { documents } = useStores();
-  const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [known, setKnown] = React.useState<string[]>([]);
   const { tags } = document;
 
-  const handleOpenChange = React.useCallback(
-    (value: boolean) => {
-      setOpen(value);
-      setQuery("");
-      if (!value) {
-        return;
-      }
-      documents
-        .fetchTags()
-        .then((result) => setKnown(result.map((tag) => tag.name)))
-        .catch(() => undefined);
-    },
-    [documents]
-  );
+  const handleFocus = React.useCallback(() => {
+    documents
+      .fetchTags()
+      .then((result) => setKnown(result.map((tag) => tag.name)))
+      .catch(() => undefined);
+  }, [documents]);
 
   const save = React.useCallback(
     async (next: string[]) => {
@@ -119,107 +153,128 @@ export const DocumentTags = observer(function DocumentTags_({
     [handleAdd, query]
   );
 
-  if (!tags.length && !canUpdate) {
-    return null;
+  if (!canUpdate) {
+    return tags.length ? (
+      <Flex gap={6} wrap>
+        {tags.map((tag) => (
+          <Tag key={tag} to={tagPath(tag)}>
+            #{tag}
+          </Tag>
+        ))}
+      </Flex>
+    ) : (
+      <Text type="tertiary" size="small">
+        {t("This document has no tags.")}
+      </Text>
+    );
   }
 
   const lower = normalizeTag(query).toLowerCase();
   const used = new Set(tags.map((tag) => tag.toLowerCase()));
-  const suggestions = known
-    .filter(
-      (tag) => !used.has(tag.toLowerCase()) && tag.toLowerCase().includes(lower)
-    )
-    .slice(0, maxSuggestions);
+  const suggestions = lower
+    ? known
+        .filter(
+          (tag) =>
+            !used.has(tag.toLowerCase()) && tag.toLowerCase().includes(lower)
+        )
+        .slice(0, maxSuggestions)
+    : emptySuggestions;
   const canCreate =
     !!lower &&
     !used.has(lower) &&
     !suggestions.some((tag) => tag.toLowerCase() === lower);
 
   return (
-    <Flex align="center" gap={6} wrap data-document-tags>
-      {tags.map((tag) => (
-        <Tag key={tag} to={tagPath(tag)}>
-          #{tag}
-        </Tag>
-      ))}
-      {canUpdate && (
-        <Popover open={open} onOpenChange={handleOpenChange}>
-          <Tooltip content={t("Edit tags")}>
-            <PopoverTrigger>
-              <AddButton $empty={!tags.length} aria-label={t("Edit tags")}>
-                <PlusIcon size={18} />
-                {!tags.length && t("Add tag")}
-              </AddButton>
-            </PopoverTrigger>
-          </Tooltip>
-          <PopoverContent
-            aria-label={t("Tags")}
-            width={260}
-            side="bottom"
-            align="start"
-          >
-            <Flex column gap={8}>
-              {tags.length > 0 && (
-                <Flex gap={6} wrap>
-                  {tags.map((tag) => (
-                    <Removable key={tag}>
-                      #{tag}
-                      <Tooltip content={t("Remove tag")}>
-                        <RemoveButton
-                          aria-label={t("Remove tag {{ tag }}", { tag })}
-                          onClick={() => handleRemove(tag)}
-                        >
-                          <CloseIcon size={14} />
-                        </RemoveButton>
-                      </Tooltip>
-                    </Removable>
-                  ))}
-                </Flex>
-              )}
-              <form onSubmit={handleSubmit}>
-                <Input
-                  type="text"
-                  label={t("Tag")}
-                  labelHidden
-                  placeholder={t("Search or create a tag…")}
-                  value={query}
-                  onChange={handleQueryChange}
-                  maxLength={DocumentValidation.maxTagLength}
-                  margin={0}
-                  autoFocus
-                  flex
-                />
-              </form>
-              {(suggestions.length > 0 || canCreate) && (
-                <Flex column role="listbox" aria-label={t("Suggestions")}>
-                  {suggestions.map((tag) => (
-                    <Suggestion
-                      key={tag}
-                      role="option"
-                      onClick={() => handleAdd(tag)}
-                    >
-                      #{tag}
-                    </Suggestion>
-                  ))}
-                  {canCreate && (
-                    <Suggestion role="option" onClick={() => handleAdd(query)}>
-                      {t("Create")} <strong>#{normalizeTag(query)}</strong>
-                    </Suggestion>
-                  )}
-                </Flex>
-              )}
-              {!suggestions.length && !canCreate && !tags.length && (
-                <Text type="tertiary" size="small">
-                  {t("Type a name and press Enter to create a tag.")}
-                </Text>
-              )}
-            </Flex>
-          </PopoverContent>
-        </Popover>
+    <Flex column gap={8}>
+      {tags.length > 0 && (
+        <Flex gap={6} wrap>
+          {tags.map((tag) => (
+            <Removable key={tag}>
+              <Link to={tagPath(tag)}>#{tag}</Link>
+              <Tooltip content={t("Remove tag")}>
+                <RemoveButton
+                  aria-label={t("Remove tag {{ tag }}", { tag })}
+                  onClick={() => handleRemove(tag)}
+                >
+                  <CloseIcon size={14} />
+                </RemoveButton>
+              </Tooltip>
+            </Removable>
+          ))}
+        </Flex>
+      )}
+      <form onSubmit={handleSubmit}>
+        <Input
+          type="text"
+          label={t("Tag")}
+          labelHidden
+          placeholder={t("Search or create a tag…")}
+          value={query}
+          onChange={handleQueryChange}
+          onFocus={handleFocus}
+          maxLength={DocumentValidation.maxTagLength}
+          margin={0}
+          flex
+        />
+      </form>
+      {(suggestions.length > 0 || canCreate) && (
+        <Flex column role="listbox" aria-label={t("Suggestions")}>
+          {suggestions.map((tag) => (
+            <Suggestion key={tag} role="option" onClick={() => handleAdd(tag)}>
+              #{tag}
+            </Suggestion>
+          ))}
+          {canCreate && (
+            <Suggestion role="option" onClick={() => handleAdd(query)}>
+              {t("Create")} <strong>#{normalizeTag(query)}</strong>
+            </Suggestion>
+          )}
+        </Flex>
       )}
     </Flex>
   );
 });
+
+/** Shared, so that an empty query does not make a new array each render. */
+const emptySuggestions: string[] = [];
+
+const Chips = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+`;
+
+const Chip = styled(Link)`
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: ${s("backgroundSecondary")};
+  color: ${s("textTertiary")};
+  font-size: 12px;
+  white-space: nowrap;
+
+  &&:hover {
+    color: ${s("textSecondary")};
+    text-decoration: none;
+  }
+`;
+
+const MoreChip = styled(NudeButton)`
+  width: auto;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: ${s("backgroundSecondary")};
+  color: ${s("textTertiary")};
+  font-size: 12px;
+
+  &:hover {
+    color: ${s("textSecondary")};
+  }
+`;
 
 const Tag = styled(Link)`
   display: inline-flex;
@@ -250,6 +305,10 @@ const Removable = styled.span`
   color: ${s("textSecondary")};
   font-size: 13px;
   font-weight: 500;
+
+  a {
+    color: inherit;
+  }
 `;
 
 const RemoveButton = styled(NudeButton)`
@@ -261,29 +320,6 @@ const RemoveButton = styled(NudeButton)`
   &:hover {
     color: ${s("text")};
     background: ${s("backgroundQuaternary")};
-  }
-`;
-
-const AddButton = styled(NudeButton)<{ $empty: boolean }>`
-  display: inline-flex;
-  align-items: center;
-  width: auto;
-  height: 24px;
-  padding: ${(props) => (props.$empty ? "0 8px 0 2px" : "0 3px")};
-  border-radius: 12px;
-  color: ${s("textTertiary")};
-  font-size: 13px;
-  opacity: 0.7;
-
-  &:hover,
-  &[aria-expanded="true"] {
-    opacity: 1;
-    color: ${s("textSecondary")};
-    background: ${s("backgroundTertiary")};
-  }
-
-  @media print {
-    display: none;
   }
 `;
 

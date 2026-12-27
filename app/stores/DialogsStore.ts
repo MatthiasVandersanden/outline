@@ -1,4 +1,4 @@
-import { action, makeObservable, observable } from "mobx";
+import { action, computed, makeObservable, observable } from "mobx";
 import { v4 as uuidv4 } from "uuid";
 import * as React from "react";
 
@@ -18,6 +18,12 @@ type GuideDefinition = {
   isOpen: boolean;
 };
 
+/**
+ * How long a modal stays in the stack after it is closed, in milliseconds. It
+ * is a little longer than the animation that the modal closes with.
+ */
+export const modalCloseDelay = 200;
+
 export default class DialogsStore {
   @observable.shallow
   guide: GuideDefinition | undefined = undefined;
@@ -27,6 +33,18 @@ export default class DialogsStore {
 
   constructor() {
     makeObservable(this);
+  }
+
+  /** The number of modals that are open, without the ones that are closing. */
+  @computed
+  get openModalCount(): number {
+    let count = 0;
+    for (const modal of this.modalStack.values()) {
+      if (modal.isOpen) {
+        count++;
+      }
+    }
+    return count;
   }
 
   openGuide = ({
@@ -90,9 +108,32 @@ export default class DialogsStore {
     );
   };
 
+  /**
+   * Close a modal. The modal stays in the stack, closed, while it animates
+   * out, and is removed after that. Closing a modal that is closing or that
+   * is not in the stack does nothing.
+   *
+   * @param id the id of the modal.
+   */
   @action
   closeModal = (id: string) => {
-    this.modalStack.delete(id);
+    const modal = this.modalStack.get(id);
+    if (!modal?.isOpen) {
+      return;
+    }
+
+    const closed = { ...modal, isOpen: false };
+    this.modalStack.set(id, closed);
+
+    setTimeout(
+      action(() => {
+        // A modal that was opened again with the same id stays.
+        if (this.modalStack.get(id) === closed) {
+          this.modalStack.delete(id);
+        }
+      }),
+      modalCloseDelay
+    );
   };
 
   @action

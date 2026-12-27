@@ -212,5 +212,15 @@ describe("roundedPath", () => {
 
   it("is empty without points", () => {
     expect(roundedPath([], 4)).toBe("");
+    expect(
+      roundedPath(
+        [
+          { x: 0, y: 0 },
+          { x: Number.NaN, y: 0 },
+          { x: 10, y: 10 },
+        ],
+        4
+      )
+    ).toBe("");
   });
 });

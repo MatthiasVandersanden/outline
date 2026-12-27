@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { difference } from "es-toolkit";
 import { z } from "zod";
 import { Sequelize, Op, type WhereOptions } from "sequelize";
@@ -15,6 +14,7 @@ import AuthenticationHelper from "@shared/helpers/AuthenticationHelper";
 import { colorPalette } from "@shared/constants";
 import type { PropertyDefinition } from "@shared/types";
 import { PropertyType, RollupAggregate } from "@shared/types";
+import { createPropertyId } from "@shared/utils/properties";
 import { UrlHelper } from "@shared/utils/UrlHelper";
 import {
   CollectionValidation,
@@ -102,15 +102,6 @@ const propertiesInput = z
   );
 
 /**
- * Makes an id for a property or an option, the way the app does.
- *
- * @returns a short random id.
- */
-function propertyId(): string {
-  return randomUUID().replace(/-/g, "").slice(0, 10);
-}
-
-/**
  * Turns the properties given to a tool into property definitions: new
  * properties and options get an id, and the result passes the same checks as
  * the REST API.
@@ -124,10 +115,10 @@ function toPropertyDefinitions(
 ): PropertyDefinition[] {
   const definitions = input.map((property) => ({
     ...property,
-    id: property.id ?? propertyId(),
+    id: property.id ?? createPropertyId(),
     options: property.options?.map((option, index) => ({
       ...option,
-      id: option.id ?? propertyId(),
+      id: option.id ?? createPropertyId(),
       color: option.color ?? colorPalette[index % colorPalette.length],
     })),
   }));

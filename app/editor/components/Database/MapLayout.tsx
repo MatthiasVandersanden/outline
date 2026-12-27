@@ -281,9 +281,10 @@ export const MapLayout = observer(function MapLayout_(props: LayoutProps) {
       <TileMap key={pins.length === 0 ? "empty" : "pins"} pins={pins} />
       {pins.length < rows.length && (
         <Note>
-          {t("{{ count }} document has no place and is not on the map.", {
-            count: rows.length - pins.length,
-          })}
+          {t(
+            "Documents without a place are not on the map. Documents without a place: {{ number }}.",
+            { number: rows.length - pins.length }
+          )}
         </Note>
       )}
     </>

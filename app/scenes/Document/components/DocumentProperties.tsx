@@ -1,5 +1,5 @@
 import { observer } from "mobx-react";
-import { CollapsedIcon, PlusIcon } from "outline-icons";
+import { PlusIcon } from "outline-icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -11,7 +11,6 @@ import { PropertyType } from "@shared/types";
 import { isEditableType, isEmptyValue } from "@shared/utils/properties";
 import type Collection from "~/models/Collection";
 import type Document from "~/models/Document";
-import { SlideDown } from "~/components/SlideDown";
 import NudeButton from "~/components/NudeButton";
 import {
   PropertyNew,
@@ -120,134 +119,16 @@ const PropertyRow = observer(function PropertyRow_({
   );
 });
 
-/**
- * The properties of a document, shown beneath its title. The collection of
- * the document defines which properties there are. The properties that the
- * document has a value for show; the empty ones and the ones that are filled
- * in automatically are behind a toggle. A user that can update the collection
- * can add, change and delete properties.
- *
- * @param props the document, and whether its values can be changed.
- * @returns the list of properties, or null if there is nothing to show.
- */
-export const DocumentProperties = observer(function DocumentProperties_({
-  document,
-  canUpdate,
-}: Props) {
-  const { t } = useTranslation();
-  const { collections } = useStores();
-  const collection = document.collectionId
-    ? collections.get(document.collectionId)
-    : undefined;
-  const canManage = usePolicy(collection).update && canUpdate;
-  const [isAdding, setAdding] = React.useState(false);
-  const [showsAll, setShowsAll] = React.useState(false);
-  const definitions = collection?.propertyDefinitions ?? [];
-
-  // Without properties, `DocumentPropertyAdd` offers to add the first one.
-  if (!collection || !definitions.length) {
-    return null;
-  }
-
-  const isFilled = (definition: PropertyDefinition) => {
-    const value = document.properties[definition.id];
-    return (
-      isEditableType(definition.type) && !isEmptyValue(value) && value !== false
-    );
-  };
-  const filled = definitions.filter(isFilled);
-  const rest = definitions.filter((definition) => !isFilled(definition));
-
-  const rows = (items: PropertyDefinition[]) =>
-    items.map((definition) => (
-      <PropertyRow
-        key={definition.id}
-        document={document}
-        collection={collection}
-        definition={definition}
-        canUpdate={canUpdate}
-        canManage={canManage}
-      />
-    ));
-
-  return (
-    <List data-document-properties aria-label={t("Properties")}>
-      {rows(filled)}
-      <SlideDown open={showsAll}>
-        <More>
-          {rows(rest)}
-          {canManage && (
-            <Popover open={isAdding} onOpenChange={setAdding}>
-              <PopoverTrigger>
-                <AddButton>
-                  <PlusIcon size={18} />
-                  {t("Add property")}
-                </AddButton>
-              </PopoverTrigger>
-              <PopoverContent
-                aria-label={t("Add property")}
-                width={260}
-                side="bottom"
-                align="start"
-              >
-                <PropertyNew
-                  collection={collection}
-                  onAdd={() => setAdding(false)}
-                />
-              </PopoverContent>
-            </Popover>
-          )}
-        </More>
-      </SlideDown>
-      {(rest.length > 0 || canManage) && (
-        <MoreButton
-          aria-expanded={showsAll}
-          onClick={() => setShowsAll(!showsAll)}
-        >
-          <CollapsedIcon size={18} />
-          {showsAll
-            ? t("Show fewer properties")
-            : rest.length > 0
-              ? `${t("More properties")} · ${rest.length}`
-              : t("Add property")}
-        </MoreButton>
-      )}
-    </List>
-  );
-});
-
-interface AddProps {
-  /** The document whose collection gets the property. */
-  document: Document;
+interface AddButtonProps {
+  /** The collection that gets the property. */
+  collection: Collection;
 }
 
-/**
- * A button to add the first property to the collection of a document. It
- * shows for users that can update the collection, while it has no properties.
- *
- * @param props the document.
- * @returns the button, or null.
- */
-export const DocumentPropertyAdd = observer(function DocumentPropertyAdd_({
-  document,
-}: AddProps) {
+/** A button that opens a popover to add a property to a collection. */
+function PropertyAddButton({ collection }: AddButtonProps) {
   const { t } = useTranslation();
-  const { collections } = useStores();
-  const collection = document.collectionId
-    ? collections.get(document.collectionId)
-    : undefined;
-  const can = usePolicy(collection);
   const [open, setOpen] = React.useState(false);
-
-  if (
-    !collection ||
-    !can.update ||
-    collection.propertyDefinitions.length ||
-    !document.isActive ||
-    document.isLocked
-  ) {
-    return null;
-  }
+  const handleAdd = React.useCallback(() => setOpen(false), []);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -263,11 +144,130 @@ export const DocumentPropertyAdd = observer(function DocumentPropertyAdd_({
         side="bottom"
         align="start"
       >
-        <PropertyNew collection={collection} onAdd={() => setOpen(false)} />
+        <PropertyNew collection={collection} onAdd={handleAdd} />
       </PopoverContent>
     </Popover>
   );
+}
+
+/** The order of the properties, for one document. */
+interface Order {
+  /** The document that the order was made for. */
+  documentId: string;
+  /** The ids of the properties, the ones with a value first. */
+  ids: readonly string[];
+}
+
+/**
+ * Whether a document has a value for a property that a user filled in.
+ *
+ * @param document the document.
+ * @param definition the property.
+ * @returns true if the property has a value worth showing.
+ */
+function isFilled(document: Document, definition: PropertyDefinition) {
+  const value = document.properties[definition.id];
+  return (
+    isEditableType(definition.type) && !isEmptyValue(value) && value !== false
+  );
+}
+
+/**
+ * The ids of the properties of a document, the ones that a user filled in
+ * first.
+ *
+ * @param document the document.
+ * @param definitions the properties of its collection.
+ * @returns the ids in the order to show them.
+ */
+function filledFirst(document: Document, definitions: PropertyDefinition[]) {
+  return [
+    ...definitions.filter((definition) => isFilled(document, definition)),
+    ...definitions.filter((definition) => !isFilled(document, definition)),
+  ].map((definition) => definition.id);
+}
+
+/**
+ * The number of properties that a document has a value for.
+ *
+ * @param document the document.
+ * @param definitions the properties of its collection.
+ * @returns the number of properties with a value that a user filled in.
+ */
+export function filledPropertyCount(
+  document: Document,
+  definitions: PropertyDefinition[]
+) {
+  return definitions.filter((definition) => isFilled(document, definition))
+    .length;
+}
+
+/**
+ * The properties of a document, for the details panel. The collection of the
+ * document defines which properties there are. The ones that the document has
+ * a value for come first. The order is made once per document, so that a row
+ * does not move while the user works in it. A user that can update the
+ * collection can add, change and delete properties.
+ *
+ * @param props the document, and whether its values can be changed.
+ * @returns the list of properties, or null if the document has no collection.
+ */
+export const DocumentProperties = observer(function DocumentProperties_({
+  document,
+  canUpdate,
+}: Props) {
+  const { t } = useTranslation();
+  const { collections } = useStores();
+  const collection = document.collectionId
+    ? collections.get(document.collectionId)
+    : undefined;
+  const canManage = usePolicy(collection).update && canUpdate;
+  const definitions = collection?.propertyDefinitions ?? emptyDefinitions;
+  const [order, setOrder] = React.useState<Order>(() => ({
+    documentId: document.id,
+    ids: filledFirst(document, definitions),
+  }));
+
+  let ids = order.ids;
+
+  if (order.documentId !== document.id) {
+    ids = filledFirst(document, definitions);
+    setOrder({ documentId: document.id, ids });
+  }
+
+  if (!collection) {
+    return null;
+  }
+
+  // Properties that were added since the order was made go last.
+  const position = new Map(ids.map((id, index) => [id, index]));
+  const sorted = [...definitions].sort(
+    (a, b) =>
+      (position.get(a.id) ?? ids.length) - (position.get(b.id) ?? ids.length)
+  );
+
+  return (
+    <List data-document-properties aria-label={t("Properties")}>
+      {sorted.map((definition) => (
+        <PropertyRow
+          key={definition.id}
+          document={document}
+          collection={collection}
+          definition={definition}
+          canUpdate={canUpdate}
+          canManage={canManage}
+        />
+      ))}
+      {!sorted.length && !canManage && (
+        <Empty>{t("This collection has no properties.")}</Empty>
+      )}
+      {canManage && <PropertyAddButton collection={collection} />}
+    </List>
+  );
 });
+
+/** Shared, so that a collection without properties does not make new arrays. */
+const emptyDefinitions: PropertyDefinition[] = [];
 
 const List = styled.div`
   position: relative;
@@ -275,14 +275,7 @@ const List = styled.div`
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: -0.4em 0 1.4em;
   font-size: 14px;
-
-  @media print {
-    button {
-      display: none;
-    }
-  }
 `;
 
 const Row = styled.div`
@@ -291,8 +284,8 @@ const Row = styled.div`
   align-items: start;
 
   ${breakpoint("tablet")`
-    grid-template-columns: 160px minmax(0, 1fr);
-    gap: 8px;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 4px;
   `};
 `;
 
@@ -341,12 +334,6 @@ const Value = styled.div`
   min-width: 0;
 `;
 
-const More = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-`;
-
 const AddButton = styled(NudeButton)`
   display: inline-flex;
   align-items: center;
@@ -369,23 +356,7 @@ const AddButton = styled(NudeButton)`
   }
 `;
 
-const MoreButton = styled(AddButton)`
-  svg {
-    transform: rotate(-90deg);
-    transition: transform 150ms ease-out;
-  }
-
-  &[aria-expanded="true"] {
-    opacity: 0.7;
-    background: none;
-
-    svg {
-      transform: rotate(-180deg);
-    }
-  }
-
-  &[aria-expanded="true"]:hover {
-    opacity: 1;
-    background: ${s("backgroundSecondary")};
-  }
+const Empty = styled.span`
+  color: ${s("textTertiary")};
+  padding: 4px 2px;
 `;

@@ -3,6 +3,11 @@ import { PropertyType } from "@shared/types";
 import { traceFunction } from "@server/logging/tracing";
 import { Document, Collection, Pin } from "@server/models";
 import type { Context } from "@server/types";
+import {
+  detachRelations,
+  lockRelatedDocuments,
+  relationCandidateIds,
+} from "./documentRelationsSyncer";
 
 type Props = {
   /** Document which is being moved */
@@ -33,6 +38,20 @@ async function documentMover(
 ): Promise<Result> {
   const { user } = ctx.auth;
   const { transaction } = ctx;
+
+  // A document that leaves its collection is taken out of the two-way
+  // relations of that collection, which writes the related documents. They
+  // are locked with the document, in the order of their ids and before any
+  // other lock on a document, as documentUpdater does.
+  if (collectionId !== document.collectionId && document.properties) {
+    await lockRelatedDocuments(transaction, {
+      teamId: document.teamId,
+      ids: [
+        document.id,
+        ...relationCandidateIds(document.properties, document.properties),
+      ],
+    });
+  }
   await Document.lockForStructureChange(document, transaction);
 
   const collectionChanged = collectionId !== document.collectionId;
@@ -136,6 +155,22 @@ async function documentMover(
     // Efficiently find the ID's of all the documents that are children of
     // the moved document and update in one query
     const childDocumentIds = await document.findAllChildDocumentIds();
+
+    // The relations of the collection that is left mean nothing elsewhere:
+    // related documents lose the moved documents, and these lose the values.
+    if (collection) {
+      const cleared = await detachRelations(transaction, {
+        teamId: document.teamId,
+        collectionId: collection.id,
+        definitions: collection.propertyDefinitions ?? [],
+        documentIds: [document.id, ...childDocumentIds],
+        clearOwn: true,
+      });
+      const own = cleared.get(document.id);
+      if (own !== undefined) {
+        document.set({ properties: own }, { raw: true });
+      }
+    }
 
     if (collectionId) {
       // Reload the collection to get relationship data

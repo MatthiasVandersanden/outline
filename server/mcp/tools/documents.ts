@@ -862,11 +862,6 @@ export function documentTools(server: McpServer, scopes: string[]) {
             if (input.ownerIds) {
               authorize(user, "manageOwners", document);
             }
-            if (input.properties && document.isLocked) {
-              throw ValidationError(
-                "The document is locked and its properties cannot be changed"
-              );
-            }
 
             // The collection is only used when publishing a draft that has
             // none, so the personal collection is only created in that case.

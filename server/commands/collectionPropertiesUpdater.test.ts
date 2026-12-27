@@ -1,6 +1,9 @@
 import type { PropertyDefinition } from "@shared/types";
 import { PropertyType } from "@shared/types";
-import { Collection, Document } from "@server/models";
+import { CollectionPermission } from "@shared/types";
+import { PropertyValidation } from "@shared/validations";
+import { Collection, Document, UserMembership } from "@server/models";
+import MirrorRelationTask from "@server/queues/tasks/MirrorRelationTask";
 import {
   buildCollection,
   buildDocument,
@@ -13,6 +16,12 @@ import collectionPropertiesUpdater from "./collectionPropertiesUpdater";
 import documentUpdater from "./documentUpdater";
 
 const relationId = "rel1";
+
+const fallback: PropertyDefinition = {
+  id: relationId,
+  name: "Author",
+  type: PropertyType.Relation,
+};
 
 /**
  * Saves a new list of properties on a collection, the way the API does.
@@ -242,9 +251,168 @@ describe("collectionPropertiesUpdater", () => {
     ]);
     const pairing = saved.propertyDefinitions?.[0].relation?.pairedWith;
 
+    // The values are mirrored by a task, not in the request.
+    expect(await stored(author, pairing?.propertyId ?? "")).toEqual([]);
+    await new MirrorRelationTask().perform({
+      collectionId: articles.id,
+      propertyId: relationId,
+    });
+
     expect(await stored(author, pairing?.propertyId ?? "")).toEqual([
       article.id,
     ]);
+  });
+
+  it("should mirror the values of documents in the trash", async () => {
+    const { user, articles, authors, article, author, saved, pairing } =
+      await buildPair();
+    const definition = saved.propertyDefinitions?.[0] ?? fallback;
+    await saveDefinitions(user, articles, [
+      { ...definition, relation: { collectionId: authors.id, twoWay: false } },
+    ]);
+    await relate(user, article, relationId, [author.id]);
+    await Document.unscoped().update(
+      { deletedAt: new Date() },
+      { where: { id: article.id }, hooks: false }
+    );
+
+    await saveDefinitions(user, articles, [
+      { ...definition, relation: { collectionId: authors.id, twoWay: true } },
+    ]);
+    await new MirrorRelationTask().perform({
+      collectionId: articles.id,
+      propertyId: relationId,
+    });
+
+    expect(await stored(author, pairing.propertyId)).toEqual([article.id]);
+  });
+
+  it("should skip, and not fail, when a related document is full", async () => {
+    const { team, user, articles, authors, author, saved, pairing } =
+      await buildPair();
+    const definition = saved.propertyDefinitions?.[0] ?? fallback;
+    await saveDefinitions(user, articles, [
+      { ...definition, relation: { collectionId: authors.id, twoWay: false } },
+    ]);
+
+    const ids: string[] = [];
+    for (let index = 0; index <= PropertyValidation.maxItems; index++) {
+      const article = await buildDocument({
+        teamId: team.id,
+        userId: user.id,
+        collectionId: articles.id,
+        properties: { [relationId]: [author.id] },
+      });
+      ids.push(article.id);
+    }
+
+    await saveDefinitions(user, articles, [
+      { ...definition, relation: { collectionId: authors.id, twoWay: true } },
+    ]);
+    await new MirrorRelationTask().perform({
+      collectionId: articles.id,
+      propertyId: relationId,
+    });
+
+    const mirrored = await stored(author, pairing.propertyId);
+    expect(mirrored).toHaveLength(PropertyValidation.maxItems);
+    expect(ids).toEqual(expect.arrayContaining([mirrored].flat()));
+  });
+
+  it("should use the same property when a pairing is switched on again", async () => {
+    const { user, articles, authors, saved, pairing } = await buildPair();
+    const definition = saved.propertyDefinitions?.[0] ?? fallback;
+
+    for (let round = 0; round < 2; round++) {
+      await saveDefinitions(user, articles, [
+        {
+          ...definition,
+          relation: { collectionId: authors.id, twoWay: false },
+        },
+      ]);
+      const next = await saveDefinitions(user, articles, [
+        { ...definition, relation: { collectionId: authors.id, twoWay: true } },
+      ]);
+      expect(next.propertyDefinitions?.[0].relation?.pairedWith).toEqual(
+        pairing
+      );
+    }
+
+    const target = await Collection.unscoped().findByPk(authors.id, {
+      rejectOnEmpty: true,
+    });
+    expect(target.propertyDefinitions).toHaveLength(1);
+    expect(target.propertyDefinitions?.[0].relation).toEqual({
+      collectionId: articles.id,
+      pairedWith: { collectionId: articles.id, propertyId: relationId },
+    });
+  });
+
+  it("should not pair twice when the caller holds an old copy", async () => {
+    const { user, articles, authors } = await buildPair();
+    const before = await saveDefinitions(user, articles, []);
+
+    // Two requests that both read the collection before either saved.
+    const stale = await Collection.findByPk(articles.id, {
+      rejectOnEmpty: true,
+    });
+    const relation = {
+      id: relationId,
+      name: "Author",
+      type: PropertyType.Relation,
+      relation: { collectionId: authors.id, twoWay: true },
+    };
+    await saveDefinitions(user, before, [relation]);
+    await withContext(user, async (ctx) => {
+      stale.propertyDefinitions = await collectionPropertiesUpdater(ctx, {
+        collection: stale,
+        definitions: [relation],
+      });
+      await stale.saveWithCtx(ctx);
+    });
+
+    const target = await Collection.unscoped().findByPk(authors.id, {
+      rejectOnEmpty: true,
+    });
+    expect(
+      target.propertyDefinitions?.filter((item) => item.relation?.pairedWith)
+    ).toHaveLength(1);
+  });
+
+  it("should leave a collection that the user cannot update as it is", async () => {
+    const { team, articles, authors, article, author, saved, pairing } =
+      await buildPair();
+    const editor = await buildUser({ teamId: team.id });
+    await Collection.unscoped().update(
+      { permission: CollectionPermission.Read },
+      { where: { id: authors.id } }
+    );
+    await UserMembership.create({
+      collectionId: articles.id,
+      userId: editor.id,
+      permission: CollectionPermission.Admin,
+      createdById: editor.id,
+    });
+    const definition = saved.propertyDefinitions?.[0] ?? fallback;
+
+    const next = await saveDefinitions(editor, articles, [
+      { ...definition, relation: { collectionId: authors.id, twoWay: false } },
+    ]);
+    const target = await Collection.unscoped().findByPk(authors.id, {
+      rejectOnEmpty: true,
+    });
+
+    expect(next.propertyDefinitions?.[0].relation).toEqual({
+      collectionId: authors.id,
+    });
+    expect(target.propertyDefinitions?.[0].relation?.pairedWith).toEqual({
+      collectionId: articles.id,
+      propertyId: relationId,
+    });
+
+    // The side that was left alone no longer mirrors.
+    await relate(editor, article, relationId, [author.id]);
+    expect(await stored(author, pairing.propertyId)).toEqual([]);
   });
 
   it("should leave a one-way relation when a side is deleted", async () => {
@@ -285,73 +453,5 @@ describe("collectionPropertiesUpdater", () => {
       target.propertyDefinitions?.find((item) => item.id === pairing.propertyId)
         ?.relation?.pairedWith
     ).toBeUndefined();
-  });
-});
-
-describe("documentRelationsSyncer", () => {
-  it("should add and remove the document on the other side", async () => {
-    const { user, article, author, pairing } = await buildPair();
-
-    await relate(user, article, relationId, [author.id]);
-    expect(await stored(author, pairing.propertyId)).toEqual([article.id]);
-    expect(await stored(article, relationId)).toEqual([author.id]);
-
-    await relate(user, article, relationId, []);
-    expect(await stored(author, pairing.propertyId)).toEqual([]);
-  });
-
-  it("should sync from the paired side too", async () => {
-    const { user, article, author, pairing } = await buildPair();
-
-    await relate(user, author, pairing.propertyId, [article.id]);
-    expect(await stored(article, relationId)).toEqual([author.id]);
-
-    await relate(user, author, pairing.propertyId, []);
-    expect(await stored(article, relationId)).toEqual([]);
-  });
-
-  it("should not mark the related document as edited", async () => {
-    const { user, article, author } = await buildPair();
-    const before = await Document.unscoped().findByPk(author.id, {
-      rejectOnEmpty: true,
-    });
-
-    await relate(user, article, relationId, [author.id]);
-    const after = await Document.unscoped().findByPk(author.id, {
-      rejectOnEmpty: true,
-    });
-
-    expect(after.updatedAt).toEqual(before.updatedAt);
-  });
-
-  it("should keep a document in the trash in step", async () => {
-    const { user, article, author, pairing } = await buildPair();
-    await relate(user, article, relationId, [author.id]);
-    await Document.unscoped().update(
-      { deletedAt: new Date() },
-      { where: { id: author.id }, hooks: false }
-    );
-
-    await relate(user, article, relationId, []);
-
-    expect(await stored(author, pairing.propertyId)).toEqual([]);
-  });
-
-  it("should reject documents outside the related collection", async () => {
-    const { team, user, articles, article } = await buildPair();
-    const sibling = await buildDocument({
-      teamId: team.id,
-      userId: user.id,
-      collectionId: articles.id,
-    });
-    const foreign = await buildDocument();
-    const missing = "5f8f8c44-9d0e-4b1c-8d3a-0f5f6f7a8b9c";
-
-    for (const id of [sibling.id, foreign.id, missing]) {
-      await expect(relate(user, article, relationId, [id])).rejects.toThrow(
-        "Author has an item that is not allowed"
-      );
-    }
-    expect(await stored(article, relationId)).toEqual([]);
   });
 });

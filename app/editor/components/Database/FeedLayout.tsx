@@ -13,6 +13,7 @@ import {
   ListValue,
   NewRowButton,
   RowSummary,
+  newRowProps,
   rowEnter,
 } from "./Layouts";
 import type { LayoutProps, Row } from "./types";
@@ -37,7 +38,7 @@ const FeedEntry = observer(function FeedEntry_({ row, layout }: EntryProps) {
   );
 
   return (
-    <Entry>
+    <Entry {...newRowProps(layout, row)}>
       <Meta>
         {document.updatedBy?.name ?? t("Unknown user")}
         {" · "}

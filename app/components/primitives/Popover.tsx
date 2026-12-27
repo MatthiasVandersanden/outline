@@ -71,10 +71,14 @@ function PopoverContent(props: ContentProps) {
       ref.current.style.pointerEvents = "none";
     }
     // Fallback: re-enable pointer events after 500ms, onAnimationEnd is not always called.
+    // An earlier fallback that is still waiting would end this one too soon.
+    clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(() => {
       enablePointerEvents();
     }, 500);
   }, [enablePointerEvents]);
+
+  React.useEffect(() => () => clearTimeout(timeoutRef.current), []);
 
   // Ignore animations that bubble up from nested portaled layers, such as select menus.
   const handleAnimationStart = React.useCallback(

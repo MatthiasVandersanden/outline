@@ -14,8 +14,10 @@ export const AutomationNameSchema = z
   .min(1)
   .max(AutomationValidation.maxNameLength);
 
-// The shape of triggers and actions is defined once, in the shared sanitizer,
-// which also drops unknown keys.
+/**
+ * The trigger of an automation. The shape of triggers and actions is defined
+ * once, in the shared sanitizer, which also drops unknown keys.
+ */
 export const AutomationTriggerSchema = z
   .record(z.string(), z.json())
   .transform((value, ctx): AutomationTrigger => {
@@ -31,6 +33,7 @@ export const AutomationTriggerSchema = z
     return trigger;
   });
 
+/** The actions of an automation, in the order in which they run. */
 export const AutomationActionsSchema = z
   .array(z.record(z.string(), z.json()))
   .min(1)

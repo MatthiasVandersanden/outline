@@ -253,6 +253,18 @@ export const MenuContent = styled(Scrollable).attrs<MenuContentProps>(
       }
     `}
 
+  // A menu that is closing must not catch the click meant for what is under it.
+  &[data-state="closed"] {
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &[data-state="open"],
+    &[data-state="closed"] {
+      animation: none;
+    }
+  }
+
   @media print {
     display: none;
   }

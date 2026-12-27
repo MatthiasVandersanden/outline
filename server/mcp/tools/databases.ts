@@ -41,7 +41,7 @@ export function databaseTools(server: McpServer, scopes: string[]) {
       {
         title: "List database rows",
         description:
-          'Lists the rows of a database: the published documents of a collection, or only those nested directly under one document, each with its property values. Returns the property definitions (the columns), the total number of matching rows, and the rows. Values are stored by property id; a select value is an option id that the definitions name. Formula and rollup values are calculated in the app and are not included. Optionally filter and sort by property, by "title", "createdAt" or "updatedAt". Add a row with create_document and its properties parameter, change one with update_document.',
+          'Lists the rows of a database: the published documents of a collection, or only those nested directly under one document, each with its property values. Returns the property definitions (the columns), the total number of matching rows, and the rows. Only the 1000 most recently updated documents are read: when there are more, truncated is true, and total and the rows cover those 1000 only. Narrow the result with parentDocumentId in that case. Values are stored by property id; a select value is an option id that the definitions name. Formula and rollup values are calculated in the app and are not included. Optionally filter and sort by property, by "title", "createdAt" or "updatedAt". Add a row with create_document and its properties parameter, change one with update_document.',
         annotations: {
           destructiveHint: false,
           idempotentHint: true,
@@ -146,12 +146,16 @@ export function databaseTools(server: McpServer, scopes: string[]) {
               ...(parentDocumentId ? { parentDocumentId } : {}),
             },
             order: [["updatedAt", "DESC"]],
-            limit: maxRows,
+            limit: maxRows + 1,
+
+            // The rows show no view data, so it is not loaded.
+            includeViews: false,
           });
+          const isTruncated = documents.length > maxRows;
 
           const definitions = collection.propertyDefinitions ?? [];
           const rows = applyView(
-            documents.map((document): Row => ({
+            documents.slice(0, maxRows).map((document): Row => ({
               id: document.id,
               title: document.title,
               createdAt: document.createdAt.toISOString(),
@@ -168,6 +172,7 @@ export function databaseTools(server: McpServer, scopes: string[]) {
             collectionId: collection.id,
             propertyDefinitions: definitions,
             total: rows.length,
+            truncated: isTruncated,
             rows: rows
               .slice(offset, offset + (input.limit ?? 50))
               .map(({ document, ...row }) =>

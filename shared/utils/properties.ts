@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from "uuid";
 import type {
   DatabaseRow,
   DatabaseView,
@@ -30,6 +31,32 @@ const computedTypes = new Set<PropertyType>([
   PropertyType.CreatedAt,
   PropertyType.UpdatedAt,
 ]);
+
+/**
+ * Makes an id for a property or for an option of a property.
+ *
+ * @returns a short random id.
+ */
+export function createPropertyId(): string {
+  return uuidv4().replace(/-/g, "").slice(0, 10);
+}
+
+/**
+ * The document ids that a relation property holds.
+ *
+ * @param values the property values of a document.
+ * @param propertyId the id of the relation property.
+ * @returns the ids, empty if the property has no value.
+ */
+export function relatedIds(
+  values: PropertyValues | null | undefined,
+  propertyId: string
+): string[] {
+  const value = values?.[propertyId];
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
 
 /**
  * Whether the value of a property type is calculated when it is shown, and

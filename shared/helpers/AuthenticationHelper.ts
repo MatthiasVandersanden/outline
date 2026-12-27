@@ -25,6 +25,8 @@ export default class AuthenticationHelper {
     export: Scope.Read,
     redirect: Scope.Read,
     get: Scope.Read,
+    graph: Scope.Read,
+    tags: Scope.Read,
     memberships: Scope.Read,
     group_memberships: Scope.Read,
   };

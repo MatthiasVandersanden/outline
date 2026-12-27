@@ -340,7 +340,9 @@ export default class Collection extends ParanoidModel {
     await this.save({
       propertyDefinitions: [...this.propertyDefinitions, definition],
     });
-    this.refreshRelated(relation);
+    if (type === PropertyType.Relation) {
+      this.refreshRelated(relation);
+    }
 
     // The server numbers the existing documents in the background.
     if (type === PropertyType.UniqueId) {
@@ -371,8 +373,8 @@ export default class Collection extends ParanoidModel {
       ),
     });
 
-    if (patch.relation) {
-      this.refreshRelated(before?.relation);
+    if (patch.relation && before?.type === PropertyType.Relation) {
+      this.refreshRelated(before.relation);
       this.refreshRelated(patch.relation);
     }
   };
@@ -390,7 +392,10 @@ export default class Collection extends ParanoidModel {
         (definition) => definition.id !== id
       ),
     });
-    this.refreshRelated(before?.relation);
+
+    if (before?.type === PropertyType.Relation) {
+      this.refreshRelated(before.relation);
+    }
   };
 
   /**

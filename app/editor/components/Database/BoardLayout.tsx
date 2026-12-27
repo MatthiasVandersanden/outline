@@ -25,12 +25,21 @@ import {
   Empty,
   NewRowButton,
   RowSummary,
+  newRowProps,
   rowEnter,
 } from "./Layouts";
+import { isInside, orderOf, rowsWithPreview } from "./board";
 import type { LayoutProps, Row } from "./types";
+import { initialRowCount, limitRows, rowCountStep } from "./viewDefaults";
 
-/** The data that a dragged card carries: the row and the column it leaves. */
+/**
+ * The data that a dragged card carries: the row, the column and the lane it
+ * leaves.
+ */
 const dragType = "application/x-outline-database-card";
+
+/** The key of the only lane of a board without sub-groups. */
+const singleLane = "";
 
 /** The card that is being dragged. */
 interface DraggedCard {
@@ -38,27 +47,21 @@ interface DraggedCard {
   row: Row;
   /** The key of the column that the card leaves. */
   fromKey: string;
+  /** The key of the lane that the card is in. */
+  laneKey: string;
 }
 
-/**
- * The rows of a column with the dragged row where it lands, which is where
- * the order of the view puts it.
- *
- * @param columnRows the rows of the column.
- * @param allRows the rows of the board, in the order of the view.
- * @param dragged the row that is dragged over the column.
- * @returns the rows of the column and the dragged row, in order.
- */
-function rowsWithPreview(columnRows: Row[], allRows: Row[], dragged: Row) {
-  const position = allRows.indexOf(dragged);
-  const index = columnRows.findIndex((row) => allRows.indexOf(row) > position);
-
-  return index === -1
-    ? [...columnRows, dragged]
-    : [...columnRows.slice(0, index), dragged, ...columnRows.slice(index)];
+/** The column that a card is dragged over. */
+interface DropTarget {
+  /** The key of the lane of the column. */
+  laneKey: string;
+  /** The key of the column. */
+  columnKey: string;
 }
 
 interface LaneProps {
+  /** The key of the lane. */
+  laneKey: string;
   /** The property that gives the columns. */
   property: PropertyDefinition;
   /** The rows of the lane. */
@@ -67,31 +70,52 @@ interface LaneProps {
   defaults: PropertyValues;
   /** The layout of the board. */
   layout: LayoutProps;
+  /** The card that is dragged, in this lane or another. */
+  dragged: DraggedCard | null;
+  /** The key of the column of this lane that the card is dragged over. */
+  targetKey: string | null;
+  /** Called when a card starts or stops being dragged. */
+  onDrag: (dragged: DraggedCard | null) => void;
+  /** Called when the column that the card is dragged over changes. */
+  onTarget: (target: DropTarget | null) => void;
 }
 
 /** One row of columns of a board. A board without sub-groups has one. */
 const Lane = observer(function Lane_({
+  laneKey,
   property,
   rows,
   defaults,
   layout,
+  dragged,
+  targetKey,
+  onDrag,
+  onTarget,
 }: LaneProps) {
   const { t } = useTranslation();
   const { policies } = useStores();
   const label = useGroupLabel();
   const { canCreate, onCreate } = layout;
-  const [target, setTarget] = React.useState<string | null>(null);
-  const [dragged, setDragged] = React.useState<DraggedCard | null>(null);
   const canMove = valueForGroup(property, "") !== undefined;
+  const order = React.useMemo(() => orderOf(rows), [rows]);
+
+  // The number of cards that each column shows, raised by "Show more".
+  const [limits, setLimits] = React.useState<Record<string, number>>({});
+
+  // A card moves between the columns of its lane. Dropping it in another lane
+  // would change two properties at once, which the board does not do.
+  const accepts = canMove && dragged?.laneKey === laneKey;
 
   const handleDrop = (event: React.DragEvent, group: RowGroup<Row>) => {
     event.preventDefault();
-    setTarget(null);
-    setDragged(null);
+    onTarget(null);
+    onDrag(null);
 
-    const [rowId, fromKey] = event.dataTransfer.getData(dragType).split("\n");
+    const [rowId, fromKey, fromLane] = event.dataTransfer
+      .getData(dragType)
+      .split("\n");
     const row = rows.find((item) => item.id === rowId);
-    if (!row || fromKey === group.key) {
+    if (!row || fromLane !== laneKey || fromKey === group.key) {
       return;
     }
     const value = valueAfterMove(
@@ -112,37 +136,58 @@ const Lane = observer(function Lane_({
     <Columns>
       {groupRows(rows, property, true).map((group) => {
         const { name, color } = label(property, group.key);
+        const isTarget = accepts && targetKey === group.key;
         const preview =
-          dragged && target === group.key && dragged.fromKey !== group.key
+          dragged && isTarget && dragged.fromKey !== group.key
             ? dragged.row
             : undefined;
-        const cards = preview
-          ? rowsWithPreview(group.rows, rows, preview)
+        const all = preview
+          ? rowsWithPreview(group.rows, order, preview)
           : group.rows;
+        const limit = limits[group.key] ?? initialRowCount;
+        const { rows: cards, hiddenCount } = limitRows(all, limit);
 
         return (
           <Column
             key={group.key}
             aria-label={name}
-            $target={target === group.key}
+            $target={isTarget}
             onDragOver={(event) => {
-              if (canMove && event.dataTransfer.types.includes(dragType)) {
-                event.preventDefault();
-                event.dataTransfer.dropEffect = "move";
-                setTarget(group.key);
+              if (!event.dataTransfer.types.includes(dragType)) {
+                return;
+              }
+              if (!accepts) {
+                // Not calling preventDefault refuses the drop, the effect
+                // makes the cursor say so.
+                event.dataTransfer.dropEffect = "none";
+                return;
+              }
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              if (targetKey !== group.key) {
+                onTarget({ laneKey, columnKey: group.key });
               }
             }}
             onDragLeave={(event) => {
-              const { relatedTarget } = event;
+              const { relatedTarget, currentTarget } = event;
 
-              // Moving over a card inside the column is not leaving it.
+              // Moving over a card inside the column is not leaving it. Not
+              // every browser says where the drag went, the position of the
+              // pointer tells then.
               if (
-                relatedTarget instanceof Node &&
-                event.currentTarget.contains(relatedTarget)
+                relatedTarget instanceof Node
+                  ? currentTarget.contains(relatedTarget)
+                  : isInside(
+                      currentTarget.getBoundingClientRect(),
+                      event.clientX,
+                      event.clientY
+                    )
               ) {
                 return;
               }
-              setTarget(null);
+              if (targetKey === group.key) {
+                onTarget(null);
+              }
             }}
             onDrop={(event) => handleDrop(event, group)}
           >
@@ -153,7 +198,7 @@ const Lane = observer(function Lane_({
             {cards.map((row) => {
               if (row === preview) {
                 return (
-                  <DropPreview key="preview" aria-hidden>
+                  <DropPreview key="preview" aria-hidden data-new="">
                     <PreviewTitle>{row.title}</PreviewTitle>
                   </DropPreview>
                 );
@@ -168,16 +213,17 @@ const Lane = observer(function Lane_({
                 <BoardCard
                   key={row.id}
                   draggable={draggable}
+                  {...newRowProps(layout, row)}
                   $dragging={dragged?.row === row}
                   onDragEnd={() => {
-                    setDragged(null);
-                    setTarget(null);
+                    onDrag(null);
+                    onTarget(null);
                   }}
                   onDragStart={(event) => {
-                    setDragged({ row, fromKey: group.key });
+                    onDrag({ row, fromKey: group.key, laneKey });
                     event.dataTransfer.setData(
                       dragType,
-                      `${row.id}\n${group.key}`
+                      `${row.id}\n${group.key}\n${laneKey}`
                     );
                     event.dataTransfer.effectAllowed = "move";
                   }}
@@ -187,6 +233,17 @@ const Lane = observer(function Lane_({
                 </BoardCard>
               );
             })}
+            {hiddenCount > 0 && (
+              <NewRowButton
+                onClick={() =>
+                  setLimits({ ...limits, [group.key]: limit + rowCountStep })
+                }
+              >
+                {t("Show more ({{ number }} not shown)", {
+                  number: hiddenCount,
+                })}
+              </NewRowButton>
+            )}
             {canCreate && (
               <NewRowButton
                 onClick={() =>
@@ -209,10 +266,13 @@ const Lane = observer(function Lane_({
   );
 });
 
+/** Shared, so that the only lane of a board gets the same defaults each time. */
+const noDefaults: PropertyValues = {};
+
 /**
  * Shows the rows as cards in columns, one column for each value of a
- * property. Dragging a card to another column changes the value. A sub-group
- * splits the board into lanes.
+ * property. Dragging a card to another column of its lane changes the value.
+ * A sub-group splits the board into lanes.
  *
  * @param props the rows, the view and the handlers.
  * @returns the board.
@@ -223,6 +283,11 @@ export const BoardLayout = observer(function BoardLayout_(props: LayoutProps) {
   const { rows, definitions, view } = props;
   const property = categoryProperty(definitions, view.groupBy);
   const lanes = groupDefinition(definitions, view.subGroupBy);
+
+  // The dragged card is known to the whole board, so that every lane can tell
+  // whether the card may be dropped in it.
+  const [dragged, setDragged] = React.useState<DraggedCard | null>(null);
+  const [target, setTarget] = React.useState<DropTarget | null>(null);
 
   if (!property) {
     return (
@@ -235,7 +300,17 @@ export const BoardLayout = observer(function BoardLayout_(props: LayoutProps) {
   }
   if (!lanes || lanes.id === property.id) {
     return (
-      <Lane property={property} rows={rows} defaults={{}} layout={props} />
+      <Lane
+        laneKey={singleLane}
+        property={property}
+        rows={rows}
+        defaults={noDefaults}
+        layout={props}
+        dragged={dragged}
+        targetKey={target?.columnKey ?? null}
+        onDrag={setDragged}
+        onTarget={setTarget}
+      />
     );
   }
 
@@ -245,10 +320,15 @@ export const BoardLayout = observer(function BoardLayout_(props: LayoutProps) {
         <section key={group.key}>
           <LaneHeading>{label(lanes, group.key).name}</LaneHeading>
           <Lane
+            laneKey={group.key}
             property={property}
             rows={group.rows}
             defaults={groupDefaults(lanes, group.key)}
             layout={props}
+            dragged={dragged}
+            targetKey={target?.laneKey === group.key ? target.columnKey : null}
+            onDrag={setDragged}
+            onTarget={setTarget}
           />
         </section>
       ))}

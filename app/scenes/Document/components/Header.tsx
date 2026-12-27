@@ -30,7 +30,6 @@ import useMobile from "~/hooks/useMobile";
 import usePolicy from "~/hooks/usePolicy";
 import useStores from "~/hooks/useStores";
 import DocumentMenu from "~/menus/DocumentMenu";
-import NewChildDocumentMenu from "~/menus/NewChildDocumentMenu";
 import type { SuggestionResolution } from "@shared/editor/lib/suggestions";
 import { SuggestionModeMenu } from "~/menus/SuggestionModeMenu";
 import TableOfContentsMenu from "~/menus/TableOfContentsMenu";
@@ -40,6 +39,7 @@ import type Revision from "~/models/Revision";
 import type Template from "~/models/Template";
 import { documentEditPath } from "~/utils/routeHelpers";
 import { ChangesNavigation } from "./ChangesNavigation";
+import { CommentsButton, DetailsButton } from "./HeaderPanelButtons";
 import ObservingBanner from "./ObservingBanner";
 import { SearchHighlightChip } from "./SearchHighlightChip";
 import ShareButton from "./ShareButton";
@@ -238,13 +238,23 @@ function DocumentHeader({
           )}
           {canSuggest && (
             <Action>
-              <SuggestionModeMenu isCompact={isCompact || isMobile} />
+              <SuggestionModeMenu isCompact />
             </Action>
           )}
           {!isEditing && !isRevision && can.update && (
             <Action>
               <ShareButton document={document} />
             </Action>
+          )}
+          {!isRevision && !isDeleted && user && (
+            <>
+              <Action>
+                <CommentsButton document={document} />
+              </Action>
+              <Action>
+                <DetailsButton document={document} />
+              </Action>
+            </>
           )}
           {isEditing && (
             <Action>
@@ -270,15 +280,6 @@ function DocumentHeader({
             user?.separateEditMode &&
             !isRevision &&
             editAction}
-          {can.update &&
-            can.createChildDocument &&
-            !isRevision &&
-            !isCompact &&
-            !isMobile && (
-              <Action>
-                <NewChildDocumentMenu document={document} />
-              </Action>
-            )}
           {revision && (
             <>
               <Action>
