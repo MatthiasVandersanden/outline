@@ -307,7 +307,8 @@ function DataLoader({ match, children }: Props) {
   }
 
   const canonicalUrl = updateDocumentPath(match.url, document);
-  const canEdit = can.update && !document.isArchived && !revisionId;
+  const canEdit =
+    can.update && !document.isArchived && !document.isLocked && !revisionId;
   const readOnly = !isEditing || !canEdit;
 
   return (

@@ -1,6 +1,6 @@
 import type { LocationDescriptor } from "history";
 import { observer } from "mobx-react";
-import { CommentIcon } from "outline-icons";
+import { CommentIcon, PadlockIcon } from "outline-icons";
 import { useRef, Fragment, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useHistory } from "react-router-dom";
@@ -11,6 +11,7 @@ import type Template from "~/models/Template";
 import {
   Insights,
   openDocumentInsights,
+  unlockDocument,
 } from "~/actions/definitions/documents";
 import DocumentMeta from "~/components/DocumentMeta";
 import {
@@ -19,6 +20,7 @@ import {
   headerMetaStyles,
 } from "~/components/HeaderMeta";
 import Fade from "~/components/Fade";
+import Tooltip from "~/components/Tooltip";
 import { useSplitView } from "~/components/SplitView/context";
 import useClickIntent from "~/hooks/useClickIntent";
 import useCurrentTeam from "~/hooks/useCurrentTeam";
@@ -92,6 +94,24 @@ function TitleDocumentMeta({ to, document, revision, rtl, ...rest }: Props) {
       $rtl={rtl}
       {...rest}
     >
+      {"isLocked" in document && document.isLocked && (
+        <>
+          <Separator />
+          {can.update ? (
+            <Tooltip content={t("Unlock page")}>
+              <MetaButton action={unlockDocument}>
+                <PadlockIcon size={18} />
+                {t("Locked")}
+              </MetaButton>
+            </Tooltip>
+          ) : (
+            <LockedLabel>
+              <PadlockIcon size={18} />
+              {t("Locked")}
+            </LockedLabel>
+          )}
+        </>
+      )}
       {commentingEnabled && can.comment && (
         <>
           <Separator />
@@ -137,6 +157,12 @@ function TitleDocumentMeta({ to, document, revision, rtl, ...rest }: Props) {
     </Meta>
   );
 }
+
+const LockedLabel = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+`;
 
 const ViewsPlaceholder = styled.span`
   visibility: hidden;

@@ -8,6 +8,7 @@ import { Prompt, matchPath, useHistory } from "react-router-dom";
 import { toast } from "sonner";
 import styled from "styled-components";
 import { breakpoint } from "@shared/styles/breakpoint";
+import { parseCover } from "@shared/utils/cover";
 import { EditorStyleHelper } from "@shared/editor/styles/EditorStyleHelper";
 import { s } from "@shared/styles";
 import type { NavigationNode } from "@shared/types";
@@ -43,6 +44,7 @@ import {
 import { useDocumentSave } from "../hooks/useDocumentSave";
 import Container from "./Container";
 import Contents from "./Contents";
+import { DocumentCover } from "./DocumentCover";
 import Editor from "./Editor";
 import Header from "./Header";
 import Notices, { DocumentNotice } from "./Notices";
@@ -375,8 +377,12 @@ function DocumentScene({
     : document.displayTitle;
   const favicon = hasEmojiInTitle ? emojiToUrl(document.icon!) : undefined;
 
+  const hasCover = !revision && !!parseCover(document.coverImage);
   const fullWidthTransformOffsetStyle = {
     ["--full-width-transform-offset"]: `${document.fullWidth && showContents ? tocOffset : 0}px`,
+
+    // The cover already separates the title from the header.
+    ...(hasCover ? { ["--document-title-margin-top"]: "28px" } : {}),
   } as React.CSSProperties;
 
   return (
@@ -421,6 +427,17 @@ function DocumentScene({
               savingIsDisabled={document.isSaving || isEmpty}
               onSelectTemplate={handleSelectTemplate}
               onSave={onSave}
+            />
+          )}
+          {hasCover && (
+            <DocumentCover
+              document={document}
+              canUpdate={
+                !isShare &&
+                abilities.update &&
+                document.isActive &&
+                !document.isLocked
+              }
             />
           )}
           <Main

@@ -79,10 +79,18 @@ router.post(
       commenting,
       templateManagement,
       ownerIds,
+      parentCollectionId,
     } = ctx.input.body;
 
     const { user } = ctx.auth;
     authorize(user, "createCollection", user.team);
+
+    const parent = parentCollectionId
+      ? await Collection.findByPkWithCtx(ctx, parentCollectionId)
+      : null;
+    if (parentCollectionId) {
+      authorize(user, "update", parent);
+    }
 
     const collection = Collection.build({
       name,
@@ -98,6 +106,9 @@ router.post(
       index,
       commenting,
       templateManagement,
+    });
+    await collection.setParentCollection(parent, {
+      transaction: ctx.transaction,
     });
 
     await collection.saveWithCtx(ctx);
@@ -648,6 +659,8 @@ router.post(
       templateManagement,
       deprecatedReason,
       ownerIds,
+      parentCollectionId,
+      propertyDefinitions,
     } = ctx.input.body;
 
     const updatingDeprecatedReason =
@@ -712,6 +725,19 @@ router.post(
       await collection.setOwnerIds(ctx, ownerIds);
     }
 
+    if (
+      parentCollectionId !== undefined &&
+      parentCollectionId !== collection.parentCollectionId
+    ) {
+      const parent = parentCollectionId
+        ? await Collection.findByPkWithCtx(ctx, parentCollectionId)
+        : null;
+      if (parentCollectionId) {
+        authorize(user, "update", parent);
+      }
+      await collection.setParentCollection(parent, { transaction });
+    }
+
     collection.fill({
       name: name?.trim(),
       description,
@@ -723,6 +749,7 @@ router.post(
       sort,
       commenting,
       templateManagement,
+      propertyDefinitions,
     });
 
     const privacyChanged = collection.changed("permission");

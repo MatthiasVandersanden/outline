@@ -3348,3 +3348,112 @@ describe("collection owners", () => {
     );
   });
 });
+
+describe("nested collections", () => {
+  it("should create a collection nested in another collection", async () => {
+    const admin = await buildAdmin();
+    const parent = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+    });
+
+    const res = await server.post("/api/collections.create", admin, {
+      body: { name: "Nested", parentCollectionId: parent.id },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.parentCollectionId).toEqual(parent.id);
+  });
+
+  it("should not nest a collection in a collection the user cannot update", async () => {
+    const admin = await buildAdmin();
+    const user = await buildUser({ teamId: admin.teamId });
+    const parent = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+      permission: null,
+    });
+    const collection = await buildCollection({
+      teamId: admin.teamId,
+      userId: user.id,
+    });
+
+    const res = await server.post("/api/collections.update", user, {
+      body: { id: collection.id, parentCollectionId: parent.id },
+    });
+    expect(res.status).toEqual(403);
+  });
+
+  it("should move a collection in and out of another collection", async () => {
+    const admin = await buildAdmin();
+    const parent = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+    });
+    const collection = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+    });
+
+    const nested = await server.post("/api/collections.update", admin, {
+      body: { id: collection.id, parentCollectionId: parent.id },
+    });
+    expect(nested.status).toEqual(200);
+    expect((await nested.json()).data.parentCollectionId).toEqual(parent.id);
+
+    const top = await server.post("/api/collections.update", admin, {
+      body: { id: collection.id, parentCollectionId: null },
+    });
+    expect(top.status).toEqual(200);
+    expect((await top.json()).data.parentCollectionId).toBeNull();
+  });
+
+  it("should reject nesting a collection in itself or in its descendants", async () => {
+    const admin = await buildAdmin();
+    const parent = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+    });
+    const child = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+      parentCollectionId: parent.id,
+    });
+
+    const self = await server.post("/api/collections.update", admin, {
+      body: { id: parent.id, parentCollectionId: parent.id },
+    });
+    expect(self.status).toEqual(400);
+
+    const loop = await server.post("/api/collections.update", admin, {
+      body: { id: parent.id, parentCollectionId: child.id },
+    });
+    expect(loop.status).toEqual(400);
+  });
+
+  it("should move nested collections up when their parent is deleted", async () => {
+    const admin = await buildAdmin();
+    const top = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+    });
+    const parent = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+      parentCollectionId: top.id,
+    });
+    const child = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+      parentCollectionId: parent.id,
+    });
+
+    const res = await server.post("/api/collections.delete", admin, {
+      body: { id: parent.id },
+    });
+    expect(res.status).toEqual(200);
+
+    await child.reload();
+    expect(child.parentCollectionId).toEqual(top.id);
+  });
+});

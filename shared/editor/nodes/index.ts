@@ -5,8 +5,10 @@ import HeadingPrefix from "../extensions/HeadingPrefix";
 import History from "../extensions/History";
 import InputRuleUndo from "../extensions/InputRuleUndo";
 import MaxLength from "../extensions/MaxLength";
+import TableValues from "../extensions/TableValues";
 import TrailingNode from "../extensions/TrailingNode";
 import type { AnyExtensionClass } from "../lib/types";
+import BlockAnchor from "../marks/BlockAnchor";
 import Bold from "../marks/Bold";
 import Code from "../marks/Code";
 import Comment from "../marks/Comment";
@@ -18,15 +20,22 @@ import Strikethrough from "../marks/Strikethrough";
 import TextColor from "../marks/TextColor";
 import Underline from "../marks/Underline";
 import Attachment from "./Attachment";
+import Audio from "./Audio";
 import Blockquote from "./Blockquote";
+import Breadcrumbs from "./Breadcrumbs";
 import BulletList from "./BulletList";
 import CheckboxItem from "./CheckboxItem";
 import CheckboxList from "./CheckboxList";
 import CodeBlock from "./CodeBlock";
 import CodeFence from "./CodeFence";
+import Column from "./Column";
+import Columns from "./Columns";
+import Database from "./Database";
+import SyncedBlock from "./SyncedBlock";
 import Doc from "./Doc";
 import Embed from "./Embed";
 import Emoji from "./Emoji";
+import Footnote from "./Footnote";
 import HardBreak from "./HardBreak";
 import Heading from "./Heading";
 import HorizontalRule from "./HorizontalRule";
@@ -39,10 +48,13 @@ import Notice from "./Notice";
 import OrderedList from "./OrderedList";
 import Paragraph from "./Paragraph";
 import SimpleImage from "./SimpleImage";
+import Tab from "./Tab";
 import Table from "./Table";
 import TableCell from "./TableCell";
 import TableHeader from "./TableHeader";
+import TableOfContents from "./TableOfContents";
 import TableRow from "./TableRow";
+import Tabs from "./Tabs";
 import Text from "./Text";
 import ToggleBlock from "./ToggleBlock";
 
@@ -88,6 +100,7 @@ export const tableExtensions: Nodes = [
   TableCell,
   TableHeader,
   TableRow,
+  TableValues,
   // Note: Table nodes comes last to ensure the table selection plugin is registered after the
   // plugins for table grips in TableCell and TableHeader.
   Table,
@@ -118,12 +131,17 @@ export const richExtensions: Nodes = [
   Embed,
   Attachment,
   Video,
+  Audio,
+  TableOfContents,
+  Breadcrumbs,
+  Footnote,
   Notice,
   Heading,
   HeadingPrefix,
   HorizontalRule,
   Highlight,
   TextColor,
+  BlockAnchor,
   TemplatePlaceholder,
   Math,
   MathBlock,
@@ -131,6 +149,12 @@ export const richExtensions: Nodes = [
   ToggleBlock,
   // Container type nodes should be last so that key handlers are registered for content inside
   // the container nodes first.
+  Column,
+  Columns,
+  Tab,
+  Tabs,
+  Database,
+  SyncedBlock,
   ...listExtensions,
   ...tableExtensions,
 ];

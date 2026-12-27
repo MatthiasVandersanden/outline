@@ -1,12 +1,15 @@
 import { setImmediate } from "node:timers/promises";
 import { chunk } from "es-toolkit/compat";
 import { Op } from "sequelize";
+import { coverAttachmentId } from "@shared/utils/cover";
 import { Hour } from "@shared/utils/time";
 import { traceFunction } from "@server/logging/tracing";
 import type { Document } from "@server/models";
+import Attachment from "@server/models/Attachment";
 import FileOperation from "@server/models/FileOperation";
 import User from "@server/models/User";
 import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
+import FileStorage from "@server/storage/files";
 import type { Context } from "@server/types";
 import presentUser from "./user";
 
@@ -30,6 +33,27 @@ type Options = {
   /** Array of backlink document IDs to include in the response. */
   backlinkIds?: string[];
 };
+
+/**
+ * Get the cover of a document for a public share. Readers of a share cannot
+ * load attachments, so a cover that is an attachment becomes a signed URL.
+ *
+ * @param document The document.
+ * @returns the cover value, or null.
+ */
+async function signCover(document: Document): Promise<string | null> {
+  const attachmentId = coverAttachmentId(document.coverImage);
+  if (!attachmentId) {
+    return document.coverImage;
+  }
+
+  const attachment = await Attachment.findOne({
+    where: { id: attachmentId, teamId: document.teamId },
+  });
+  return attachment
+    ? await FileStorage.getSignedUrl(attachment.key, Hour.seconds)
+    : null;
+}
 
 async function presentDocument(
   ctx: Context | undefined,
@@ -94,6 +118,14 @@ async function presentDocument(
     revision: document.revisionCount,
     stateGeneration: document.stateGeneration,
     fullWidth: document.fullWidth,
+    coverImage: options.isPublic
+      ? await signCover(document)
+      : document.coverImage,
+    coverPosition: document.coverPosition,
+    lockedAt: document.lockedAt,
+    tags: document.tags ?? [],
+    properties: options.isPublic ? undefined : (document.properties ?? {}),
+    reactions: options.isPublic ? undefined : (document.reactions ?? []),
     preferences: document.preferences,
     collectionId: undefined,
     parentDocumentId: undefined,

@@ -9,12 +9,16 @@ import {
   computed,
   observable,
   override,
+  runInAction,
   set,
 } from "mobx";
 import type {
   JSONObject,
   NavigationNode,
+  PropertyValue,
+  PropertyValues,
   ProsemirrorData,
+  ReactionSummary,
 } from "@shared/types";
 import {
   type DocumentPreference,
@@ -177,6 +181,46 @@ export default class Document extends ArchivableModel implements Searchable {
   @Field
   @observable
   fullWidth: boolean;
+
+  /**
+   * The cover displayed above the title: a color, an uploaded attachment, or
+   * an image URL.
+   */
+  @Field
+  @observable
+  coverImage: string | null = null;
+
+  /**
+   * The vertical position of the cover image, as a percentage.
+   */
+  @Field
+  @observable
+  coverPosition: number | null = null;
+
+  /**
+   * When the content of the document was locked against edits, if it is.
+   */
+  @observable
+  lockedAt: string | null = null;
+
+  /**
+   * The values of the properties that the collection of the document
+   * defines, by property id.
+   */
+  @observable.ref
+  properties: PropertyValues = {};
+
+  /**
+   * The tags of the document.
+   */
+  @observable
+  tags: string[] = [];
+
+  /**
+   * The reactions to the document, grouped by emoji.
+   */
+  @observable
+  reactions: ReactionSummary[] = [];
 
   /**
    * Display preferences for the document.
@@ -413,6 +457,14 @@ export default class Document extends ArchivableModel implements Searchable {
       .filter((m) => m.documentId === this.id)
       .map((m) => m.user)
       .filter(Boolean);
+  }
+
+  /**
+   * Whether the content of the document is locked against edits.
+   */
+  @computed
+  get isLocked(): boolean {
+    return !!this.lockedAt;
   }
 
   @computed
@@ -681,6 +733,115 @@ export default class Document extends ArchivableModel implements Searchable {
     }
   };
 
+  /**
+   * Lock or unlock the content of the document. A locked document is read-only
+   * for everyone until it is unlocked.
+   *
+   * @param locked whether the document is locked.
+   * @returns A promise that resolves when the change is saved.
+   */
+  @action
+  setLocked = async (locked: boolean) => {
+    const res = await client.post("/documents.update", {
+      id: this.id,
+      locked,
+    });
+    runInAction(() => {
+      this.lockedAt = res.data.lockedAt;
+    });
+  };
+
+  /**
+   * Set the value of a property of this document. The value shows at once,
+   * and is restored if the request fails.
+   *
+   * @param propertyId The id of the property.
+   * @param value The new value, null clears the property.
+   * @returns A promise that resolves when the value is saved.
+   */
+  setProperty = (propertyId: string, value: PropertyValue) =>
+    this.setProperties({ [propertyId]: value });
+
+  /**
+   * Set the values of several properties of this document. The values show
+   * at once, and are restored if the request fails.
+   *
+   * @param values The new values by property id, null clears a property.
+   * @returns A promise that resolves when the values are saved.
+   */
+  @action
+  setProperties = async (values: PropertyValues) => {
+    const previous = this.properties;
+    const next = { ...previous };
+    for (const [propertyId, value] of Object.entries(values)) {
+      if (value === null) {
+        delete next[propertyId];
+      } else {
+        next[propertyId] = value;
+      }
+    }
+    this.properties = next;
+
+    try {
+      const res = await client.post("/documents.update", {
+        id: this.id,
+        properties: values,
+      });
+      runInAction(() => {
+        this.properties = res.data.properties ?? {};
+        this.updatedAt = res.data.updatedAt;
+      });
+    } catch (err) {
+      runInAction(() => {
+        this.properties = previous;
+      });
+      throw err;
+    }
+  };
+
+  /**
+   * Add an emoji as a reaction of the current user to this document. The
+   * reactions are updated at once, and restored if the request fails.
+   *
+   * @param emoji The emoji to add.
+   * @param user The user that reacts.
+   * @returns A promise that resolves when the request is complete.
+   */
+  @action
+  addReaction = async (emoji: string, user: User) => {
+    const previous = this.reactions;
+    this.reactions = changeReaction(previous, emoji, user.id, true);
+    try {
+      await client.post("/documents.add_reaction", { id: this.id, emoji });
+    } catch (err) {
+      runInAction(() => {
+        this.reactions = previous;
+      });
+      throw err;
+    }
+  };
+
+  /**
+   * Remove the reaction of the current user with an emoji from this document.
+   *
+   * @param emoji The emoji to remove.
+   * @param user The user that reacted.
+   * @returns A promise that resolves when the request is complete.
+   */
+  @action
+  removeReaction = async (emoji: string, user: User) => {
+    const previous = this.reactions;
+    this.reactions = changeReaction(previous, emoji, user.id, false);
+    try {
+      await client.post("/documents.remove_reaction", { id: this.id, emoji });
+    } catch (err) {
+      runInAction(() => {
+        this.reactions = previous;
+      });
+      throw err;
+    }
+  };
+
   move = (options: {
     collectionId?: string | null;
     parentDocumentId?: string;
@@ -809,4 +970,39 @@ export default class Document extends ArchivableModel implements Searchable {
 
     return response;
   };
+}
+
+/**
+ * Add or remove the reaction of a user in a list of reactions.
+ *
+ * @param reactions the current reactions.
+ * @param emoji the emoji of the reaction.
+ * @param userId the id of the user.
+ * @param add whether the reaction is added, otherwise it is removed.
+ * @returns the new reactions.
+ */
+function changeReaction(
+  reactions: ReactionSummary[],
+  emoji: string,
+  userId: string,
+  add: boolean
+): ReactionSummary[] {
+  const others = (userIds: string[]) => userIds.filter((id) => id !== userId);
+
+  if (add && !reactions.some((reaction) => reaction.emoji === emoji)) {
+    return [...reactions, { emoji, userIds: [userId] }];
+  }
+
+  return reactions
+    .map((reaction) =>
+      reaction.emoji === emoji
+        ? {
+            emoji,
+            userIds: add
+              ? [...others(reaction.userIds), userId]
+              : others(reaction.userIds),
+          }
+        : reaction
+    )
+    .filter((reaction) => reaction.userIds.length > 0);
 }

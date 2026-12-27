@@ -13,10 +13,12 @@ import {
   ExportContentType,
   FileOperationFormat,
   HeadingPrefixStyle,
+  PropertyType,
   StatusFilter,
   TeamPreference,
   UserRole,
 } from "@shared/types";
+import type { PropertyDefinition } from "@shared/types";
 import { TextHelper } from "@shared/utils/TextHelper";
 import { DeprecationValidation, DocumentValidation } from "@shared/validations";
 import { APIUpdateExtension } from "@server/collaboration/APIUpdateExtension";
@@ -11406,5 +11408,416 @@ describe("document owners", () => {
       },
     });
     expect(res.status).toEqual(400);
+  });
+});
+
+describe("#documents.update cover and lock", () => {
+  it("should store a color cover and clear it again", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const res = await server.post("/api/documents.update", user, {
+      body: { id: document.id, coverImage: "color:#FF5C80", coverPosition: 30 },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.coverImage).toEqual("color:#FF5C80");
+    expect(body.data.coverPosition).toEqual(30);
+
+    const cleared = await server.post("/api/documents.update", user, {
+      body: { id: document.id, coverImage: null },
+    });
+    const clearedBody = await cleared.json();
+    expect(cleared.status).toEqual(200);
+    expect(clearedBody.data.coverImage).toBeNull();
+    expect(clearedBody.data.coverPosition).toBeNull();
+  });
+
+  it("should accept an attachment as cover", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    const attachment = await buildAttachment({
+      teamId: user.teamId,
+      userId: user.id,
+    });
+    const coverImage = `/api/attachments.redirect?id=${attachment.id}`;
+
+    const res = await server.post("/api/documents.update", user, {
+      body: { id: document.id, coverImage },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.coverImage).toEqual(coverImage);
+  });
+
+  it("should reject a cover that is not a color, attachment or HTTPS URL", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    for (const coverImage of [
+      "javascript:alert(1)",
+      "http://example.com/a.png",
+      "color:red",
+      "/api/other?id=1",
+    ]) {
+      const res = await server.post("/api/documents.update", user, {
+        body: { id: document.id, coverImage },
+      });
+      expect(res.status).toEqual(400);
+    }
+  });
+
+  it("should lock a document and reject text changes until unlocked", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const locked = await server.post("/api/documents.update", user, {
+      body: { id: document.id, locked: true },
+    });
+    const lockedBody = await locked.json();
+    expect(locked.status).toEqual(200);
+    expect(lockedBody.data.lockedAt).toBeTruthy();
+
+    await document.reload();
+    expect(document.lockedById).toEqual(user.id);
+
+    const edit = await server.post("/api/documents.update", user, {
+      body: { id: document.id, text: "Changed" },
+    });
+    expect(edit.status).toEqual(400);
+
+    const both = await server.post("/api/documents.update", user, {
+      body: { id: document.id, text: "Changed", locked: false },
+    });
+    expect(both.status).toEqual(400);
+
+    const unlocked = await server.post("/api/documents.update", user, {
+      body: { id: document.id, locked: false },
+    });
+    const unlockedBody = await unlocked.json();
+    expect(unlocked.status).toEqual(200);
+    expect(unlockedBody.data.lockedAt).toBeNull();
+
+    const editAgain = await server.post("/api/documents.update", user, {
+      body: { id: document.id, text: "Changed" },
+    });
+    expect(editAgain.status).toEqual(200);
+  });
+
+  it("should not allow a viewer to lock a document", async () => {
+    const user = await buildUser();
+    const viewer = await buildViewer({ teamId: user.teamId });
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const res = await server.post("/api/documents.update", viewer, {
+      body: { id: document.id, locked: true },
+    });
+    expect(res.status).toEqual(403);
+  });
+});
+
+describe("#documents.add_reaction", () => {
+  it("should require authentication", async () => {
+    const document = await buildDocument();
+    const res = await server.post("/api/documents.add_reaction", {
+      body: { id: document.id, emoji: "😄" },
+    });
+    expect(res.status).toEqual(401);
+  });
+
+  it("should add and remove reactions without changing the edit state", async () => {
+    const user = await buildUser();
+    const other = await buildViewer({ teamId: user.teamId });
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    const { updatedAt, revisionCount, collaboratorIds } = document;
+
+    const first = await server.post("/api/documents.add_reaction", user, {
+      body: { id: document.id, emoji: "😄" },
+    });
+    expect(first.status).toEqual(200);
+
+    // Adding the same reaction twice has no effect.
+    await server.post("/api/documents.add_reaction", user, {
+      body: { id: document.id, emoji: "😄" },
+    });
+
+    const second = await server.post("/api/documents.add_reaction", other, {
+      body: { id: document.id, emoji: "😄" },
+    });
+    const secondBody = await second.json();
+    expect(second.status).toEqual(200);
+    expect(secondBody.data.reactions).toEqual([
+      { emoji: "😄", userIds: [user.id, other.id] },
+    ]);
+
+    await document.reload();
+    expect(document.reactions).toEqual([
+      { emoji: "😄", userIds: [user.id, other.id] },
+    ]);
+    expect(document.updatedAt).toEqual(updatedAt);
+    expect(document.revisionCount).toEqual(revisionCount);
+    expect(document.collaboratorIds).toEqual(collaboratorIds);
+
+    const info = await server.post("/api/documents.info", other, {
+      body: { id: document.id },
+    });
+    const infoBody = await info.json();
+    expect(infoBody.data.reactions).toEqual([
+      { emoji: "😄", userIds: [user.id, other.id] },
+    ]);
+
+    await server.post("/api/documents.remove_reaction", user, {
+      body: { id: document.id, emoji: "😄" },
+    });
+    const last = await server.post("/api/documents.remove_reaction", other, {
+      body: { id: document.id, emoji: "😄" },
+    });
+    const lastBody = await last.json();
+    expect(last.status).toEqual(200);
+    expect(lastBody.data.reactions).toEqual([]);
+
+    await document.reload();
+    expect(document.reactions).toBeNull();
+
+    const events = await Event.findAll({
+      where: { documentId: document.id, name: "documents.add_reaction" },
+    });
+    expect(events.length).toEqual(2);
+  });
+
+  it("should not allow a user without access to react", async () => {
+    const user = await buildUser();
+    const document = await buildDocument();
+
+    const res = await server.post("/api/documents.add_reaction", user, {
+      body: { id: document.id, emoji: "😄" },
+    });
+    expect(res.status).toEqual(403);
+  });
+
+  it("should reject text that is not an emoji", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const res = await server.post("/api/documents.add_reaction", user, {
+      body: { id: document.id, emoji: "hello" },
+    });
+    expect(res.status).toEqual(400);
+  });
+});
+
+describe("#documents tags", () => {
+  it("should normalize and store tags", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const res = await server.post("/api/documents.update", user, {
+      body: { id: document.id, tags: ["  #Guides ", "guides", "How  to"] },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.tags).toEqual(["Guides", "How to"]);
+
+    await document.reload();
+    expect(document.tags).toEqual(["Guides", "How to"]);
+  });
+
+  it("should reject too many tags", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+
+    const res = await server.post("/api/documents.update", user, {
+      body: {
+        id: document.id,
+        tags: Array.from({ length: 21 }, (_, index) => `tag-${index}`),
+      },
+    });
+    expect(res.status).toEqual(400);
+  });
+
+  it("should filter the list by tag", async () => {
+    const user = await buildUser();
+    const tagged = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      tags: ["Guides"],
+    });
+    await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      tags: ["Other"],
+    });
+
+    const res = await server.post("/api/documents.list", user, {
+      body: { tag: "Guides" },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.map((doc: { id: string }) => doc.id)).toEqual([tagged.id]);
+  });
+
+  it("should count tags only in documents the user can read", async () => {
+    const user = await buildUser();
+    await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      tags: ["Guides", "Policy"],
+    });
+    await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      tags: ["Guides"],
+    });
+
+    // A private collection of another user in the same team.
+    const other = await buildUser({ teamId: user.teamId });
+    const collection = await buildCollection({
+      userId: other.id,
+      teamId: user.teamId,
+      permission: null,
+    });
+    await buildDocument({
+      userId: other.id,
+      teamId: user.teamId,
+      collectionId: collection.id,
+      tags: ["Secret"],
+    });
+
+    const res = await server.post("/api/documents.tags", user);
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data).toEqual([
+      { name: "Guides", count: 2 },
+      { name: "Policy", count: 1 },
+    ]);
+  });
+});
+
+describe("#documents properties", () => {
+  const definitions: PropertyDefinition[] = [
+    {
+      id: "status",
+      name: "Status",
+      type: PropertyType.Select,
+      options: [
+        { id: "todo", name: "To do", color: "#FF5C80" },
+        { id: "done", name: "Done", color: "#00D084" },
+      ],
+    },
+    { id: "score", name: "Score", type: PropertyType.Number },
+    { id: "total", name: "Total", type: PropertyType.Rollup },
+  ];
+
+  it("should store definitions on the collection and values on the document", async () => {
+    const admin = await buildAdmin();
+    const collection = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+    });
+    const document = await buildDocument({
+      teamId: admin.teamId,
+      userId: admin.id,
+      collectionId: collection.id,
+    });
+
+    const defined = await server.post("/api/collections.update", admin, {
+      body: { id: collection.id, propertyDefinitions: definitions },
+    });
+    expect(defined.status).toEqual(200);
+    expect((await defined.json()).data.propertyDefinitions).toEqual(
+      definitions
+    );
+
+    const res = await server.post("/api/documents.update", admin, {
+      body: { id: document.id, properties: { status: "done", score: 3 } },
+    });
+    expect(res.status).toEqual(200);
+    expect((await res.json()).data.properties).toEqual({
+      status: "done",
+      score: 3,
+    });
+
+    // Only the given properties change, and null clears one.
+    const merged = await server.post("/api/documents.update", admin, {
+      body: { id: document.id, properties: { score: null } },
+    });
+    expect((await merged.json()).data.properties).toEqual({ status: "done" });
+
+    await document.reload();
+    expect(document.properties).toEqual({ status: "done" });
+  });
+
+  it("should reject unknown properties and invalid values", async () => {
+    const admin = await buildAdmin();
+    const collection = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+      propertyDefinitions: definitions,
+    });
+    const document = await buildDocument({
+      teamId: admin.teamId,
+      userId: admin.id,
+      collectionId: collection.id,
+    });
+
+    for (const properties of [
+      { missing: "x" },
+      { status: "unknown" },
+      { score: "3" },
+      { total: 5 },
+    ]) {
+      const res = await server.post("/api/documents.update", admin, {
+        body: { id: document.id, properties },
+      });
+      expect(res.status).toEqual(400);
+    }
+  });
+
+  it("should reject duplicate and reserved property ids", async () => {
+    const admin = await buildAdmin();
+    const collection = await buildCollection({
+      teamId: admin.teamId,
+      userId: admin.id,
+    });
+
+    for (const propertyDefinitions of [
+      [
+        { id: "a", name: "A", type: "text" },
+        { id: "a", name: "B", type: "text" },
+      ],
+      [{ id: "title", name: "Title", type: "text" }],
+    ]) {
+      const res = await server.post("/api/collections.update", admin, {
+        body: { id: collection.id, propertyDefinitions },
+      });
+      expect(res.status).toEqual(400);
+    }
   });
 });

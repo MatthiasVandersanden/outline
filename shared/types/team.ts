@@ -71,6 +71,8 @@ export enum TeamPreference {
   DefaultShareExpiryDays = "defaultShareExpiryDays",
   /** The number of days until users must sign in again. */
   SessionLengthDays = "sessionLengthDays",
+  /** The ID of the document shown at the top of the home screen, if any. */
+  HomeDocumentId = "homeDocumentId",
 }
 
 /** Workspace preference values, keyed by preference. */
@@ -92,4 +94,5 @@ export type TeamPreferences = {
   [TeamPreference.PersonalDocs]?: boolean;
   [TeamPreference.DefaultShareExpiryDays]?: number;
   [TeamPreference.SessionLengthDays]?: number;
+  [TeamPreference.HomeDocumentId]?: string | null;
 };

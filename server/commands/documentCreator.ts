@@ -26,6 +26,9 @@ type Props = Optional<
     | "parentDocumentId"
     | "apiImportId"
     | "fullWidth"
+    | "coverImage"
+    | "coverPosition"
+    | "tags"
     | "preferences"
     | "sourceMetadata"
     | "editorVersion"
@@ -162,6 +165,9 @@ export default async function documentCreator(
     content,
     template,
     fullWidth,
+    coverImage,
+    coverPosition,
+    tags,
     preferences,
     apiImportId,
     createdAt,
@@ -239,6 +245,9 @@ export default async function documentCreator(
     apiImportId,
     sourceMetadata,
     fullWidth: fullWidth ?? template?.fullWidth,
+    coverImage,
+    coverPosition,
+    tags,
     preferences,
     icon: icon ?? template?.icon,
     color: color ?? template?.color,

@@ -27,6 +27,7 @@ import {
   CommentIcon,
   CopyIcon,
   PadlockIcon,
+  HomeIcon,
   GlobeIcon,
   LogoutIcon,
   CaseSensitiveIcon,
@@ -48,6 +49,7 @@ import {
   DocumentPreference,
   ExportContentType,
   HeadingPrefixStyle,
+  TeamPreference,
   UserPreference,
 } from "@shared/types";
 import { isMobile } from "@shared/utils/browser";
@@ -1030,6 +1032,136 @@ export const pinDocumentToCollection = createAction({
 });
 
 /**
+ * Show a document at the top of the home screen of the workspace.
+ */
+export const setHomeDocument = createAction({
+  name: ({ t }) => t("Set as home page"),
+  analyticsName: "Set home document",
+  section: ActiveDocumentSection,
+  icon: <HomeIcon />,
+  keywords: "home start landing",
+  visible: ({ activeDocumentId, currentTeamId, stores }) => {
+    if (!activeDocumentId || !currentTeamId) {
+      return false;
+    }
+    const document = stores.documents.get(activeDocumentId);
+
+    return (
+      !!document &&
+      document.isActive &&
+      !document.isDraft &&
+      !!stores.policies.abilities(currentTeamId).update &&
+      stores.auth.team?.getPreference(TeamPreference.HomeDocumentId) !==
+        activeDocumentId
+    );
+  },
+  perform: async ({ activeDocumentId, stores, t }) => {
+    const { team } = stores.auth;
+    if (!activeDocumentId || !team) {
+      return;
+    }
+    await team.save({
+      preferences: {
+        ...team.preferences,
+        [TeamPreference.HomeDocumentId]: activeDocumentId,
+      },
+    });
+    toast.success(t("This page is now shown on the home screen."));
+  },
+});
+
+/**
+ * Stop showing a document at the top of the home screen of the workspace.
+ */
+export const unsetHomeDocument = createAction({
+  name: ({ t }) => t("Remove as home page"),
+  analyticsName: "Unset home document",
+  section: ActiveDocumentSection,
+  icon: <HomeIcon />,
+  visible: ({ activeDocumentId, currentTeamId, stores }) =>
+    !!activeDocumentId &&
+    !!currentTeamId &&
+    !!stores.policies.abilities(currentTeamId).update &&
+    stores.auth.team?.getPreference(TeamPreference.HomeDocumentId) ===
+      activeDocumentId,
+  perform: async ({ stores, t }) => {
+    const { team } = stores.auth;
+    if (!team) {
+      return;
+    }
+    await team.save({
+      preferences: {
+        ...team.preferences,
+        [TeamPreference.HomeDocumentId]: null,
+      },
+    });
+    toast.success(t("The home screen no longer shows this page."));
+  },
+});
+
+/**
+ * Lock a document, so that its content is read-only for everyone until it is
+ * unlocked.
+ */
+export const lockDocument = createAction({
+  name: ({ t }) => t("Lock page"),
+  analyticsName: "Lock document",
+  section: ActiveDocumentSection,
+  icon: <PadlockIcon />,
+  keywords: "lock protect read only",
+  visible: ({ activeDocumentId, stores }) => {
+    if (!activeDocumentId) {
+      return false;
+    }
+    const document = stores.documents.get(activeDocumentId);
+
+    return (
+      !!document &&
+      !document.isLocked &&
+      document.isActive &&
+      !!stores.policies.abilities(activeDocumentId).update
+    );
+  },
+  perform: async ({ activeDocumentId, stores, t }) => {
+    if (!activeDocumentId) {
+      return;
+    }
+    await stores.documents.get(activeDocumentId)?.setLocked(true);
+    toast.success(t("Page locked"));
+  },
+});
+
+/**
+ * Unlock a locked document, so that its content can be edited again.
+ */
+export const unlockDocument = createAction({
+  name: ({ t }) => t("Unlock page"),
+  analyticsName: "Unlock document",
+  section: ActiveDocumentSection,
+  icon: <PadlockIcon />,
+  keywords: "unlock edit",
+  visible: ({ activeDocumentId, stores }) => {
+    if (!activeDocumentId) {
+      return false;
+    }
+    const document = stores.documents.get(activeDocumentId);
+
+    return (
+      !!document?.isLocked &&
+      document.isActive &&
+      !!stores.policies.abilities(activeDocumentId).update
+    );
+  },
+  perform: async ({ activeDocumentId, stores, t }) => {
+    if (!activeDocumentId) {
+      return;
+    }
+    await stores.documents.get(activeDocumentId)?.setLocked(false);
+    toast.success(t("Page unlocked"));
+  },
+});
+
+/**
  * Pin a document to team home. Pinned documents will be displayed at the top
  * of the home screen for all team members to see.
  */
@@ -1992,6 +2124,10 @@ export const rootDocumentActions = [
   printDocument,
   pinDocumentToCollection,
   pinDocumentToHome,
+  lockDocument,
+  unlockDocument,
+  setHomeDocument,
+  unsetHomeDocument,
   openDocumentComments,
   openDocumentHistory,
   openDocumentInsights,

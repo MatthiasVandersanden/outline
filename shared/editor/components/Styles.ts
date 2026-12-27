@@ -1,3 +1,4 @@
+import { blockStyle } from "./BlockStyles";
 import { lighten, mix, transparentize } from "polished";
 import type { DefaultTheme } from "styled-components";
 import styled, { css, keyframes } from "styled-components";
@@ -3395,6 +3396,7 @@ const EditorContainer = styled.div<Omit<Props, "theme">>`
   ${findAndReplaceStyle}
   ${emailStyle}
   ${textStyle}
+  ${blockStyle}
 `;
 
 export default EditorContainer;

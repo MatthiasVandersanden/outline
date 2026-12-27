@@ -30,6 +30,7 @@ import {
   isColumnSelected,
   isTableSelected,
 } from "../queries/table";
+import { isValidColumnFormat } from "../lib/formula";
 import { EditorStyleHelper } from "../styles/EditorStyleHelper";
 import { cn } from "../styles/utils";
 import Node from "./Node";
@@ -238,6 +239,7 @@ export default class TableHeader extends Node {
         rowspan: { default: 1 },
         alignment: { default: null, validate: isValidCellAlignment },
         colwidth: { default: null },
+        format: { default: null, validate: isValidColumnFormat },
         marks: {
           default: undefined,
           validate: (value: unknown) =>

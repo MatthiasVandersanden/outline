@@ -95,6 +95,91 @@ export const createCollection = dialogActionFactory({
     stores.policies.abilities(stores.auth.team?.id || "").createCollection,
 });
 
+/**
+ * Create a collection nested in the active collection.
+ */
+export const createNestedCollection = createAction({
+  name: ({ t }) => `${t("New nested collection")}…`,
+  analyticsName: "New nested collection",
+  section: ActiveCollectionSection,
+  icon: <PlusIcon />,
+  visible: ({ getActiveModel, getActivePolicies, stores }) =>
+    !!getActiveModel(Collection)?.isActive &&
+    !getActiveModel(Collection)?.isPersonal &&
+    getActivePolicies(Collection).some((policy) => policy.abilities.update) &&
+    stores.policies.abilities(stores.auth.team?.id || "").createCollection,
+  perform: ({ t, getActiveModel, stores }) => {
+    const collection = getActiveModel(Collection);
+    if (!collection) {
+      return;
+    }
+
+    stores.dialogs.openModal({
+      title: t("Create a collection"),
+      content: (
+        <CollectionNew
+          onSubmit={stores.dialogs.closeAllModals}
+          parentCollectionId={collection.id}
+        />
+      ),
+    });
+  },
+});
+
+/**
+ * Nest the active collection in another collection, or move it to the top
+ * level.
+ */
+export const nestCollection = createActionWithChildren({
+  name: ({ t }) => t("Move to collection"),
+  analyticsName: "Nest collection",
+  section: ActiveCollectionSection,
+  icon: <CollectionIcon />,
+  visible: ({ getActiveModel, getActivePolicies }) =>
+    !!getActiveModel(Collection)?.isActive &&
+    !getActiveModel(Collection)?.isPersonal &&
+    getActivePolicies(Collection).some((policy) => policy.abilities.update),
+  children: ({ t, getActiveModel, stores }) => {
+    const collection = getActiveModel(Collection);
+    if (!collection) {
+      return [];
+    }
+
+    const move = async (parentCollectionId: string | null) => {
+      try {
+        await collection.save({ parentCollectionId });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : String(err));
+      }
+    };
+
+    const targets = stores.collections.allActive.filter(
+      (target) =>
+        target.id !== collection.id &&
+        !stores.collections.isNestedIn(target.id, collection.id) &&
+        stores.policies.abilities(target.id).update
+    );
+
+    return [
+      createAction({
+        name: t("Top level"),
+        section: ActiveCollectionSection,
+        selected: () => !collection.parentCollectionId,
+        perform: () => move(null),
+      }),
+      ...targets.map((target) =>
+        createAction({
+          name: target.displayName,
+          section: ActiveCollectionSection,
+          icon: <DynamicCollectionIcon collection={target} />,
+          selected: () => collection.parentCollectionId === target.id,
+          perform: () => move(target.id),
+        })
+      ),
+    ];
+  },
+});
+
 export const editCollection = createAction({
   name: ({ t, isMenu }) => (isMenu ? `${t("Edit")}…` : t("Edit collection")),
   analyticsName: "Edit collection",

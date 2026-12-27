@@ -21,6 +21,11 @@ import {
   TableSplitCellsIcon,
   PaletteIcon,
   CollapseIcon,
+  ExpandedIcon,
+  HashtagIcon,
+  Heading4Icon,
+  InfoIcon,
+  TextWrapIcon,
 } from "outline-icons";
 import { v4 as uuidv4 } from "uuid";
 import { colorLabel } from "./colorLabel";
@@ -103,9 +108,161 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
   const selectedCellsColorSet = getColorSetForSelectedCells(state.selection);
   const canFormat = !isInCodeBlock;
 
+  // The list type that the selection is in, if any. Choosing "Text" for a list
+  // toggles the list off, as a list item is not a text block.
+  const activeList = ["checkbox_list", "bullet_list", "ordered_list"].find(
+    (name) => schema.nodes[name] && isListActive(schema.nodes[name])(state)
+  );
+  const isQuote =
+    !!schema.nodes.blockquote && isNodeActive(schema.nodes.blockquote)(state);
+  const isToggle =
+    !!schema.nodes.container_toggle &&
+    isNodeActive(schema.nodes.container_toggle)(state);
+  const headingLevel = [1, 2, 3, 4].find(
+    (level) =>
+      !!schema.nodes.heading &&
+      isNodeActive(schema.nodes.heading, { level })(state)
+  );
+  const headingLabels: Record<number, string> = {
+    1: t("Big heading"),
+    2: t("Medium heading"),
+    3: t("Small heading"),
+    4: t("Extra small heading"),
+  };
+  const listLabels: Record<string, string> = {
+    checkbox_list: t("Todo list"),
+    bullet_list: t("Bulleted list"),
+    ordered_list: t("Ordered list"),
+  };
+  const isPlainText =
+    !headingLevel && !activeList && !isQuote && !isToggle && !ctx.isInNotice;
+  const turnIntoLabel = headingLevel
+    ? headingLabels[headingLevel]
+    : activeList
+      ? listLabels[activeList]
+      : isQuote
+        ? t("Quote")
+        : isToggle
+          ? t("Toggle block")
+          : t("Text");
+
+  // A link to a heading is copied from the heading itself.
+  const canCopyBlockLink =
+    !!schema.marks.block_anchor &&
+    !ctx.readOnly &&
+    !isInCode &&
+    !isTableCell &&
+    !isMobile &&
+    !headingLevel &&
+    state.selection.$from.parent.isTextblock;
+
   // The block controls come first, so they are the ones on screen with a bare
   // cursor and the bar scrolls right to the text controls for a selection.
   return [
+    {
+      // The toolbar only shows items that are named after a command.
+      name: "paragraph",
+      group: MenuItemGroup.block,
+      tooltip: t("Turn into"),
+      label: turnIntoLabel,
+      icon: <ExpandedIcon />,
+      visible:
+        canFormat &&
+        !isTableCell &&
+        !isMobile &&
+        !!schema.nodes.heading &&
+        !ctx.readOnly,
+      children: (): MenuItem[] => [
+        {
+          name: activeList ?? (isQuote ? "blockquote" : "paragraph"),
+          label: t("Text"),
+          icon: <TextWrapIcon />,
+          active: () => isPlainText,
+        },
+        {
+          name: "heading",
+          label: t("Big heading"),
+          icon: <Heading1Icon />,
+          active: () => headingLevel === 1,
+          attrs: { level: 1 },
+        },
+        {
+          name: "heading",
+          label: t("Medium heading"),
+          icon: <Heading2Icon />,
+          active: () => headingLevel === 2,
+          attrs: { level: 2 },
+        },
+        {
+          name: "heading",
+          label: t("Small heading"),
+          icon: <Heading3Icon />,
+          active: () => headingLevel === 3,
+          attrs: { level: 3 },
+        },
+        {
+          name: "heading",
+          label: t("Extra small heading"),
+          icon: <Heading4Icon />,
+          active: () => headingLevel === 4,
+          attrs: { level: 4 },
+        },
+        {
+          name: "separator",
+        },
+        {
+          name: "checkbox_list",
+          label: t("Todo list"),
+          icon: <TodoListIcon />,
+          active: () => activeList === "checkbox_list",
+        },
+        {
+          name: "bullet_list",
+          label: t("Bulleted list"),
+          icon: <BulletedListIcon />,
+          active: () => activeList === "bullet_list",
+        },
+        {
+          name: "ordered_list",
+          label: t("Ordered list"),
+          icon: <OrderedListIcon />,
+          active: () => activeList === "ordered_list",
+        },
+        {
+          name: "separator",
+        },
+        {
+          name: "blockquote",
+          label: t("Quote"),
+          icon: <BlockQuoteIcon />,
+          active: () => isQuote,
+        },
+        {
+          name: "container_toggle",
+          label: t("Toggle block"),
+          icon: <CollapseIcon />,
+          active: () => isToggle,
+          attrs: { id: uuidv4() },
+        },
+        {
+          name: "container_notice",
+          label: t("Notice"),
+          icon: <InfoIcon />,
+          active: () => ctx.isInNotice,
+          attrs: { style: "info" },
+        },
+        {
+          name: "code_block",
+          label: t("Code block"),
+          icon: <CodeIcon />,
+          active: () => false,
+        },
+      ],
+    },
+    {
+      name: "separator",
+      visible: canFormat && !isTableCell && !isMobile && !ctx.readOnly,
+    },
     {
       name: "heading",
       group: MenuItemGroup.block,
@@ -428,6 +585,17 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
     {
       name: "separator",
       visible: isInCode && !isInCodeBlock && (!isMobile || !isEmpty),
+    },
+    {
+      name: "separator",
+      visible: canCopyBlockLink,
+    },
+    {
+      name: "copyBlockLink",
+      group: MenuItemGroup.block,
+      icon: <HashtagIcon />,
+      tooltip: t("Copy link to block"),
+      visible: canCopyBlockLink,
     },
     {
       name: "copyToClipboard",

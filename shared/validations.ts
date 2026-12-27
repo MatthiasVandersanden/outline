@@ -64,6 +64,9 @@ export const CollectionValidation = {
 
   /** The maximum number of owners of a collection */
   maxOwners: 5,
+
+  /** The maximum number of collections nested inside each other */
+  maxNestingDepth: 5,
 };
 
 export const CommentValidation = {
@@ -100,6 +103,32 @@ export const DocumentValidation = {
 
   /** The maximum length of a search query */
   maxSearchQueryLength: 1000,
+
+  /** The maximum number of tags on a document */
+  maxTags: 20,
+
+  /** The maximum length of a tag */
+  maxTagLength: 32,
+};
+
+export const PropertyValidation = {
+  /** The maximum number of properties of a collection */
+  maxDefinitions: 50,
+
+  /** The maximum length of the name of a property or option */
+  maxNameLength: 64,
+
+  /** The maximum number of options of a select property */
+  maxOptions: 100,
+
+  /** The maximum length of a text or URL value */
+  maxTextLength: 2000,
+
+  /** The maximum number of items in a multi-select or relation value */
+  maxItems: 50,
+
+  /** The maximum number of views of a database block */
+  maxViews: 20,
 };
 
 export const GroupValidation = {

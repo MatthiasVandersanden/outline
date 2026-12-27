@@ -81,6 +81,7 @@ function AuthenticatedRoutes() {
         >
           <SplitView>
             <Switch>
+              <Route exact path="/tags/:tag" component={Scenes.Tag.Component} />
               {can.createDocument && (
                 <Route
                   exact

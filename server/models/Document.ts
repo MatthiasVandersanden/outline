@@ -50,11 +50,14 @@ import type {
   DocumentPreferences,
   ImportableIntegrationService,
   NavigationNode,
+  PropertyValues,
   ProsemirrorData,
+  ReactionSummary,
   SourceMetadata,
 } from "@shared/types";
 import { DocumentPreferenceDefaults } from "@shared/constants";
 import { withTrailingNode } from "@shared/editor/lib/trailingNode";
+import { coverMaxLength } from "@shared/utils/cover";
 import { toError } from "@shared/utils/error";
 import { ProsemirrorHelper } from "@shared/utils/ProsemirrorHelper";
 import slugify from "@server/utils/slugify";
@@ -379,6 +382,44 @@ class Document extends ArchivableModel<
   @Column(DataType.JSONB)
   preferences: DocumentPreferences | null;
 
+  /**
+   * The cover displayed above the title: a color, an uploaded attachment, or
+   * an image URL. See `parseCover`.
+   */
+  @AllowNull
+  @Length({ max: coverMaxLength })
+  @Column(DataType.TEXT)
+  coverImage: string | null;
+
+  /** The vertical position of the cover image, as a percentage. */
+  @AllowNull
+  @Column(DataType.INTEGER)
+  coverPosition: number | null;
+
+  /** When the content of the document was locked against edits, if it is. */
+  @AllowNull
+  @Column(DataType.DATE)
+  lockedAt: Date | null;
+
+  /** The tags of the document, see `normalizeTags`. */
+  @Default([])
+  @Column(DataType.ARRAY(DataType.STRING))
+  tags: string[];
+
+  /**
+   * The values of the properties that the collection of the document
+   * defines, by property id.
+   */
+  @AllowNull
+  @Column(DataType.JSONB)
+  properties: PropertyValues | null;
+
+  /** The reactions to the document, grouped by emoji. */
+  @AllowNull
+  @Column(DataType.JSONB)
+  @SkipChangeset
+  reactions: ReactionSummary[] | null;
+
   @Default(false)
   @Column(DataType.BOOLEAN)
   template: boolean;
@@ -528,6 +569,44 @@ class Document extends ArchivableModel<
       return `/doc/untitled-${urlId}`;
     }
     return `/doc/${slugifiedTitle}-${urlId}`;
+  }
+
+  /**
+   * Count the published documents of each tag, among the documents in the
+   * collections that a user can read.
+   *
+   * @param user the user to list the tags for.
+   * @param limit the most tags to return.
+   * @returns the tags with their number of documents, most used first.
+   */
+  static async tagCounts(
+    user: User,
+    limit = 500
+  ): Promise<{ name: string; count: number }[]> {
+    const collectionIds = await user.collectionIds();
+    if (!collectionIds.length) {
+      return [];
+    }
+
+    const rows = await this.sequelize!.query<{ name: string; count: string }>(
+      `SELECT tag AS name, COUNT(*) AS count
+       FROM documents, unnest(documents.tags) AS tag
+       WHERE documents."teamId" = :teamId
+         AND documents."collectionId" IN (:collectionIds)
+         AND documents."deletedAt" IS NULL
+         AND documents."archivedAt" IS NULL
+         AND documents."publishedAt" IS NOT NULL
+         AND documents.template = false
+       GROUP BY tag
+       ORDER BY count DESC, tag ASC
+       LIMIT :limit`,
+      {
+        type: QueryTypes.SELECT,
+        replacements: { teamId: user.teamId, collectionIds, limit },
+      }
+    );
+
+    return rows.map((row) => ({ name: row.name, count: Number(row.count) }));
   }
 
   // hooks
@@ -777,6 +856,15 @@ class Document extends ArchivableModel<
   @ForeignKey(() => User)
   @Column(DataType.UUID)
   deletedById: string | null;
+
+  @BelongsTo(() => User, "lockedById")
+  lockedBy: User | null;
+
+  /** The user that locked the content of the document. */
+  @ForeignKey(() => User)
+  @AllowNull
+  @Column(DataType.UUID)
+  lockedById: string | null;
 
   @ForeignKey(() => Template)
   @Column(DataType.UUID)
@@ -1074,6 +1162,16 @@ class Document extends ArchivableModel<
    */
   get isActive(): boolean {
     return !this.archivedAt && !this.deletedAt;
+  }
+
+  /**
+   * Whether the content of the document is locked against edits. A locked
+   * document can be unlocked by anyone that can update it.
+   *
+   * @returns boolean
+   */
+  get isLocked(): boolean {
+    return !!this.lockedAt;
   }
 
   /**

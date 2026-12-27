@@ -95,6 +95,8 @@ export const TeamsUpdateSchema = BaseSchema.extend({
           .refine((val) => TeamValidation.sessionLengthDays.includes(val), {
             error: "must be one of the available session lengths",
           }),
+        /** The ID of the document shown at the top of the home screen. */
+        [TeamPreference.HomeDocumentId]: z.uuid().nullable(),
       })
       .partial()
       .optional(),

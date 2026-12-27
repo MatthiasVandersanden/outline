@@ -1,5 +1,9 @@
 import type { AnyExtensionClass } from "@shared/editor/lib/types";
+import Database from "@shared/editor/nodes/Database";
 import BlockMenuExtension from "~/editor/extensions/BlockMenu";
+import SyncedBlock from "@shared/editor/nodes/SyncedBlock";
+import DatabaseExtension from "~/editor/extensions/Database";
+import SyncedBlockExtension from "~/editor/extensions/SyncedBlock";
 import ClipboardTextSerializer from "~/editor/extensions/ClipboardTextSerializer";
 import CommentGutterExtension from "~/editor/extensions/CommentGutter";
 import DiagramsExtension from "@shared/editor/extensions/Diagrams";
@@ -18,8 +22,14 @@ import TableFilterExtension from "~/editor/extensions/TableFilter";
 
 type Nodes = AnyExtensionClass[];
 
+/** Shared nodes that the app replaces with a version that has a view. */
+const replacements = new Map<AnyExtensionClass, AnyExtensionClass>([
+  [Database, DatabaseExtension],
+  [SyncedBlock, SyncedBlockExtension],
+]);
+
 export const withUIExtensions = (nodes: Nodes) => [
-  ...nodes,
+  ...nodes.map((node) => replacements.get(node) ?? node),
   SmartText,
   PasteHandler,
   ClipboardTextSerializer,

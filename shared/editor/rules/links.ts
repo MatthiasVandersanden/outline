@@ -70,7 +70,13 @@ export default function linksToNodes(md: MarkdownIt) {
             const size = parts.pop();
             const title = parts.join(" ");
 
-            if (size?.includes("x")) {
+            if (size === "audio") {
+              // convert to audio
+              const token = new state.Token("audio", "audio", 0);
+              token.attrSet("src", insideLink.attrGet("href") || "");
+              token.attrSet("title", title);
+              tokens.splice(i - 1, 3, token);
+            } else if (size?.includes("x")) {
               // convert to video
               const token = new state.Token("video", "video", 0);
               token.attrSet("src", insideLink.attrGet("href") || "");

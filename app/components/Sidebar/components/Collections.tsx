@@ -30,7 +30,7 @@ function Collections() {
   const activeSidebarContext = useActiveSidebarContext() ?? "collections";
   const { t } = useTranslation();
   const can = usePolicy(auth.team?.id);
-  const orderedCollections = collections.allActive;
+  const orderedCollections = collections.rootCollections;
 
   const params = useMemo(
     () => ({

@@ -61,6 +61,8 @@ export default async function presentCollection(
 
   if (!options.isPublic) {
     res.index = collection.index;
+    res.parentCollectionId = collection.parentCollectionId;
+    res.propertyDefinitions = collection.propertyDefinitions ?? [];
     res.sharing = collection.sharing;
     res.commenting = collection.commenting;
     res.templateManagement = collection.templateManagement;

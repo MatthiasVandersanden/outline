@@ -190,6 +190,16 @@ export default class ComponentView {
     ) {
       return false;
     }
+
+    // A component with its own controls, such as inputs, handles every event
+    // inside the element that it marks as interactive.
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-interactive]")
+    ) {
+      return true;
+    }
+
     return (
       event.type !== "mousedown" &&
       !event.type.startsWith("drag") &&

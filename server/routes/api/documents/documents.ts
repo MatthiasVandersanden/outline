@@ -13,7 +13,8 @@ import { Op, Sequelize } from "sequelize";
 import { randomUUID } from "node:crypto";
 import { PersonalCollectionId } from "@shared/constants";
 import type { DirectionFilter, SortFilter } from "@shared/types";
-import { type NavigationNode } from "@shared/types";
+import { IconType, type NavigationNode } from "@shared/types";
+import { determineIconType } from "@shared/utils/icon";
 import {
   DocumentPermission,
   ExportContentType,
@@ -33,6 +34,7 @@ import documentLoader from "@server/commands/documentLoader";
 import documentMover from "@server/commands/documentMover";
 import documentPermanentDeleter from "@server/commands/documentPermanentDeleter";
 import documentRestorer from "@server/commands/documentRestorer";
+import documentReactor from "@server/commands/documentReactor";
 import documentUpdater from "@server/commands/documentUpdater";
 import personalCollectionLoader, {
   resolvePersonalCollectionId,
@@ -56,6 +58,7 @@ import {
   Collection,
   Document,
   DocumentInsight,
+  Emoji,
   Event,
   SearchQuery,
   Template,
@@ -183,6 +186,7 @@ router.post(
       sort,
       direction,
       backlinkDocumentId,
+      tag,
       parentDocumentId: legacyParentDocumentId,
       userId: legacyUserId,
       statusFilter,
@@ -299,6 +303,10 @@ router.post(
       });
       const mapped = mapFilterFields(filter, { documentId: "id" });
       where[Op.and].push(buildWhere<Document>(mapped, user.teamId));
+    }
+
+    if (tag) {
+      where[Op.and].push({ tags: { [Op.contains]: [tag] } });
     }
 
     if (backlinkDocumentId) {
@@ -1525,6 +1533,81 @@ router.post(
         documents: await presentDocuments(ctx, response),
       },
       policies: presentPolicies(user, response),
+    };
+  }
+);
+
+router.post(
+  "documents.tags",
+  auth(),
+  rateLimiter(RateLimiterStrategy.OneHundredPerMinute),
+  validate(T.DocumentsTagsSchema),
+  async (ctx: Context<T.DocumentsTagsReq>) => {
+    const { user } = ctx.auth;
+
+    ctx.body = {
+      data: await Document.tagCounts(user),
+    };
+  }
+);
+
+router.post(
+  "documents.add_reaction",
+  auth(),
+  rateLimiter(RateLimiterStrategy.TwentyFivePerMinute),
+  validate(T.DocumentsReactionSchema),
+  transaction(),
+  async (ctx: Context<T.DocumentsReactionReq>) => {
+    const { id, emoji } = ctx.input.body;
+    const { user } = ctx.auth;
+
+    const document = await Document.findByPkWithCtx(ctx, id, {
+      includeContent: false,
+    });
+    authorize(user, "read", document);
+
+    if (determineIconType(emoji) === IconType.Custom) {
+      const customEmoji = await Emoji.findByPk(emoji, {
+        transaction: ctx.transaction,
+      });
+      authorize(user, "read", customEmoji);
+    }
+
+    const reactions = await documentReactor(ctx, {
+      document,
+      emoji,
+      add: true,
+    });
+
+    ctx.body = {
+      data: { reactions },
+    };
+  }
+);
+
+router.post(
+  "documents.remove_reaction",
+  auth(),
+  rateLimiter(RateLimiterStrategy.TwentyFivePerMinute),
+  validate(T.DocumentsReactionSchema),
+  transaction(),
+  async (ctx: Context<T.DocumentsReactionReq>) => {
+    const { id, emoji } = ctx.input.body;
+    const { user } = ctx.auth;
+
+    const document = await Document.findByPkWithCtx(ctx, id, {
+      includeContent: false,
+    });
+    authorize(user, "read", document);
+
+    const reactions = await documentReactor(ctx, {
+      document,
+      emoji,
+      add: false,
+    });
+
+    ctx.body = {
+      data: { reactions },
     };
   }
 );

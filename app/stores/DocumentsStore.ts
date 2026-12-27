@@ -236,6 +236,35 @@ export default class DocumentsStore extends Store<Document> {
    * @param collectionId the ID of the collection.
    * @returns the matching documents.
    */
+  /**
+   * Published documents that have the given tag.
+   *
+   * @param tag the name of the tag.
+   * @returns the matching documents, most recently updated first.
+   */
+  tagged = computedFn(
+    (tag: string): Document[] =>
+      orderBy(
+        this.all.filter(
+          (document) => !!document.publishedAt && document.tags.includes(tag)
+        ),
+        "updatedAt",
+        "desc"
+      ),
+    computedFnOptions
+  );
+
+  /**
+   * Load the tags that are used on documents the user can read.
+   *
+   * @returns the tags with their number of documents, most used first.
+   */
+  fetchTags = async (): Promise<{ name: string; count: number }[]> => {
+    const res = await client.post("/documents.tags");
+    invariant(res?.data, "Tags should be available");
+    return res.data;
+  };
+
   recentlyUpdatedInCollection = computedFn(
     (collectionId: string): Document[] =>
       orderBy(this.inCollection(collectionId), "updatedAt", "desc"),

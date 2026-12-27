@@ -11,9 +11,19 @@ import {
   TextEditMode,
   SortFilter,
 } from "@shared/types";
-import { DeprecationValidation, DocumentValidation } from "@shared/validations";
+import { coverMaxLength, parseCover } from "@shared/utils/cover";
+import {
+  DeprecationValidation,
+  DocumentValidation,
+  PropertyValidation,
+} from "@shared/validations";
 import { BaseSchema } from "@server/routes/api/schema";
-import { zodIconType, zodIdType, zodShareIdType } from "@server/utils/zod";
+import {
+  zodEmojiType,
+  zodIconType,
+  zodIdType,
+  zodShareIdType,
+} from "@server/utils/zod";
 import { ValidateColor } from "@server/validation";
 
 const documentFilterFields = {
@@ -156,6 +166,14 @@ export const DocumentsListSchema = BaseSchema.extend({
 
     /** Id of the backlinked document */
     backlinkDocumentId: z.uuid().optional(),
+
+    /** Only docs with this tag */
+    tag: z
+      .string()
+      .trim()
+      .min(1)
+      .max(DocumentValidation.maxTagLength)
+      .optional(),
 
     /**
      * Id of the parent document to which the document belongs.
@@ -426,6 +444,50 @@ export const DocumentsUpdateSchema = BaseSchema.extend({
     /** Boolean to denote if the doc should occupy full width */
     fullWidth: z.boolean().optional(),
 
+    /** The cover displayed above the title, null removes it */
+    coverImage: z
+      .string()
+      .max(coverMaxLength)
+      .refine((value) => !!parseCover(value), {
+        message:
+          "coverImage must be a color, an attachment, or an HTTPS image URL",
+      })
+      .nullish(),
+
+    /** The vertical position of the cover image, as a percentage */
+    coverPosition: z.number().int().min(0).max(100).optional(),
+
+    /** Whether the content of the doc is locked against edits */
+    locked: z.boolean().optional(),
+
+    /**
+     * Values of the properties that the collection of the doc defines, by
+     * property id. Only the given properties change, null clears one.
+     */
+    properties: z
+      .record(
+        z.string().max(36),
+        z.union([
+          z.string().max(PropertyValidation.maxTextLength),
+          z.number(),
+          z.boolean(),
+          z.array(z.string().max(64)).max(PropertyValidation.maxItems),
+          z.null(),
+        ])
+      )
+      .refine(
+        (value) =>
+          Object.keys(value).length <= PropertyValidation.maxDefinitions,
+        { message: "Too many properties" }
+      )
+      .optional(),
+
+    /** The tags of the doc, replacing the current ones */
+    tags: z
+      .array(z.string().trim().min(1).max(DocumentValidation.maxTagLength))
+      .max(DocumentValidation.maxTags)
+      .optional(),
+
     /** Display preferences for the doc */
     preferences: z
       .object({
@@ -504,6 +566,19 @@ export const DocumentsUpdateSchema = BaseSchema.extend({
   });
 
 export type DocumentsUpdateReq = z.infer<typeof DocumentsUpdateSchema>;
+
+export const DocumentsTagsSchema = BaseSchema;
+
+export type DocumentsTagsReq = z.infer<typeof DocumentsTagsSchema>;
+
+export const DocumentsReactionSchema = BaseSchema.extend({
+  body: BaseIdSchema.extend({
+    /** Emoji that is added to, or removed from, the doc as a reaction */
+    emoji: zodEmojiType(),
+  }),
+});
+
+export type DocumentsReactionReq = z.infer<typeof DocumentsReactionSchema>;
 
 export const DocumentsMoveSchema = BaseSchema.extend({
   body: BaseIdSchema.extend({

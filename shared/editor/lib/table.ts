@@ -1,3 +1,4 @@
+import { ColumnFormat, isValidColumnFormat } from "./formula";
 import type { Attrs, Node, Schema } from "prosemirror-model";
 import { TableMap, type MutableAttrs } from "prosemirror-tables";
 import { Decoration, type EditorView } from "prosemirror-view";
@@ -22,6 +23,8 @@ export interface CellAttrs {
   colwidth: number[] | null;
   alignment: "center" | "left" | "right" | null;
   marks?: NodeAttrMark[];
+  /** The type of the column, set on the first cell of the column. */
+  format?: ColumnFormat | null;
 }
 
 const ALLOWED_ALIGNMENTS = new Set(["left", "center", "right"]);
@@ -152,11 +155,15 @@ export function getCellAttrs(dom: HTMLElement | string): Attrs {
   const rowspanAttr = Number(dom.getAttribute("rowspan"));
 
   const bgColor = dom.getAttribute("data-bgcolor") ?? getCellBackground(dom);
+  const formatAttr = dom.getAttribute("data-format");
 
   return {
     colspan,
     rowspan: isValidCellSpan(rowspanAttr) ? rowspanAttr : 1,
     colwidth: widths && widths.length === colspan ? widths : null,
+    format:
+      Object.values(ColumnFormat).find((format) => format === formatAttr) ??
+      null,
     alignment:
       dom.style.textAlign === "center"
         ? "center"
@@ -193,6 +200,9 @@ export function setCellAttrs(node: Node): Attrs {
   }
   if (isValidCellAlignment(node.attrs.alignment) && node.attrs.alignment) {
     attrs.style = `text-align: ${node.attrs.alignment};`;
+  }
+  if (node.attrs.format && isValidColumnFormat(node.attrs.format)) {
+    attrs["data-format"] = node.attrs.format;
   }
   if (node.attrs.colwidth) {
     const widths: number[] = node.attrs.colwidth.map(Number);

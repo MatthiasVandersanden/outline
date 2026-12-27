@@ -88,10 +88,15 @@ const insertFiles = async function (
           !options.isAttachment &&
           !!schema.nodes.video;
 
-        // a file that cannot be inserted as an image or video falls back to an
-        // attachment node – if the schema in use has none then it cannot be
-        // represented at all and should be skipped.
-        if (!isImage && !isVideo && !schema.nodes.attachment) {
+        const isAudio =
+          FileHelper.isAudio(file.type) &&
+          !options.isAttachment &&
+          !!schema.nodes.audio;
+
+        // a file that cannot be inserted as an image, video or audio falls back
+        // to an attachment node – if the schema in use has none then it cannot
+        // be represented at all and should be skipped.
+        if (!isImage && !isVideo && !isAudio && !schema.nodes.attachment) {
           return undefined;
         }
 
@@ -108,7 +113,9 @@ const insertFiles = async function (
           ? schema.nodes.image
           : isVideo
             ? schema.nodes.video
-            : schema.nodes.attachment;
+            : isAudio
+              ? schema.nodes.audio
+              : schema.nodes.attachment;
         const attrs = isImage
           ? {
               source: await FileHelper.getImageSourceAttr(file),
@@ -121,13 +128,17 @@ const insertFiles = async function (
                 ...dimensions,
                 ...options.attrs,
               }
-            : {
-                title: file.name ?? t("Untitled"),
-                size: file.size,
-                contentType: file.type,
-                preview: false,
-                ...options.attrs,
-              };
+            : isAudio
+              ? {
+                  title: file.name ?? t("Untitled"),
+                }
+              : {
+                  title: file.name ?? t("Untitled"),
+                  size: file.size,
+                  contentType: file.type,
+                  preview: false,
+                  ...options.attrs,
+                };
 
         return {
           id: uuidv4(),

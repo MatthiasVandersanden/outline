@@ -20,6 +20,8 @@ import { useSidebarContext } from "./SidebarContext";
 type Props = {
   collection: Collection;
   belowCollection: Collection | void;
+  /** Indentation depth of the row, more than 0 for a nested collection. */
+  depth?: number;
 };
 
 interface CollectionDragItem {
@@ -28,7 +30,11 @@ interface CollectionDragItem {
   icon: React.ReactNode;
 }
 
-function DraggableCollectionLink({ collection, belowCollection }: Props) {
+function DraggableCollectionLink({
+  collection,
+  belowCollection,
+  depth,
+}: Props) {
   const activeSidebarContext = useActiveSidebarContext() ?? "collections";
   const sidebarContext = useSidebarContext();
   const { ui, policies, collections } = useStores();
@@ -42,8 +48,16 @@ function DraggableCollectionLink({ collection, belowCollection }: Props) {
     () => (isActiveCollection ? ui.activeDocumentId : undefined),
     [isActiveCollection, ui]
   );
+  // A collection also opens when the active collection is nested inside it.
+  const containsActiveCollection = useComputed(
+    () =>
+      !!ui.activeCollectionId &&
+      collections.isNestedIn(ui.activeCollectionId, collection.id),
+    [collection, collections, ui]
+  );
   const [expanded, setExpanded] = useState(
-    isActiveCollection && sidebarContext === activeSidebarContext
+    (isActiveCollection || containsActiveCollection) &&
+      sidebarContext === activeSidebarContext
   );
   const belowCollectionIndex = belowCollection ? belowCollection.index : null;
 
@@ -89,11 +103,15 @@ function DraggableCollectionLink({ collection, belowCollection }: Props) {
   // If the current collection is active and relevant to the sidebar section we
   // are in then expand it automatically
   useEffect(() => {
-    if (isActiveCollection && sidebarContext === activeSidebarContext) {
+    if (
+      (isActiveCollection || containsActiveCollection) &&
+      sidebarContext === activeSidebarContext
+    ) {
       setExpanded(true);
     }
   }, [
     isActiveCollection,
+    containsActiveCollection,
     activeDocumentId,
     sidebarContext,
     activeSidebarContext,
@@ -125,6 +143,7 @@ function DraggableCollectionLink({ collection, belowCollection }: Props) {
           expanded={displayChildDocuments}
           onDisclosureClick={handleDisclosureClick}
           isDraggingAnyCollection={isDraggingAnyCollection}
+          depth={depth}
         />
       </Draggable>
       <Relative>

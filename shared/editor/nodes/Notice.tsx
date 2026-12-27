@@ -8,6 +8,7 @@ import type {
 } from "prosemirror-model";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import type { Primitive } from "utility-types";
+import { validateColorHex } from "../../utils/color";
 import toggleWrap from "../commands/toggleWrap";
 import type { MarkdownSerializerState } from "../lib/markdown/serializer";
 import { findParentNodeClosestToPos } from "../queries/findParentNode";
@@ -24,6 +25,55 @@ export enum NoticeTypes {
 }
 
 export default class Notice extends Node {
+  /**
+   * Get the class names of a notice.
+   *
+   * @param node the notice node.
+   * @returns the class names.
+   */
+  static className(node: ProsemirrorNode) {
+    return `${EditorStyleHelper.notice} ${node.attrs.style}${
+      Notice.customColor(node) ? " custom-color" : ""
+    }`;
+  }
+
+  /**
+   * Get the custom color of a notice, if it has a valid one.
+   *
+   * @param node the notice node.
+   * @returns the color as hex, or undefined.
+   */
+  static customColor(node: ProsemirrorNode): string | undefined {
+    const color = node.attrs.color;
+    return typeof color === "string" && validateColorHex(color)
+      ? color
+      : undefined;
+  }
+
+  /**
+   * Get the inline style that sets the custom color of a notice.
+   *
+   * @param node the notice node.
+   * @returns the style declaration, or undefined.
+   */
+  static colorStyle(node: ProsemirrorNode) {
+    const color = Notice.customColor(node);
+    return color ? `--notice-custom-color: ${color}` : undefined;
+  }
+
+  /**
+   * Get the style object that sets the custom color of a notice.
+   *
+   * @param node the notice node.
+   * @returns the style object, or undefined.
+   */
+  static colorVars(node: ProsemirrorNode): React.CSSProperties | undefined {
+    const color = Notice.customColor(node);
+    return color
+      ? Object.fromEntries([["--notice-custom-color", color]])
+      : undefined;
+  }
+
   get name() {
     return "container_notice";
   }
@@ -37,6 +87,14 @@ export default class Notice extends Node {
       attrs: {
         style: {
           default: NoticeTypes.Info,
+        },
+        icon: {
+          default: null,
+          validate: "string|null",
+        },
+        color: {
+          default: null,
+          validate: "string|null",
         },
       },
       content:
@@ -59,6 +117,10 @@ export default class Notice extends Node {
                 : dom.className.includes(NoticeTypes.Success)
                   ? NoticeTypes.Success
                   : undefined,
+            icon: dom.dataset.icon || null,
+            color: validateColorHex(dom.dataset.color ?? "")
+              ? dom.dataset.color
+              : null,
           }),
         },
         // Quill editor parsing
@@ -98,7 +160,12 @@ export default class Notice extends Node {
       ],
       toDOM: (node) => [
         "div",
-        { class: `${EditorStyleHelper.notice} ${node.attrs.style}` },
+        {
+          class: Notice.className(node),
+          style: Notice.colorStyle(node),
+          "data-icon": node.attrs.icon ?? undefined,
+          "data-color": node.attrs.color ?? undefined,
+        },
         ["div", { class: EditorStyleHelper.noticeContent }, 0],
       ],
     };
@@ -116,8 +183,44 @@ export default class Notice extends Node {
         this.handleStyleChange(state, dispatch, NoticeTypes.Success),
       tip: (): Command => (state, dispatch) =>
         this.handleStyleChange(state, dispatch, NoticeTypes.Tip),
+      setNoticeIcon:
+        (attrs?: { icon?: string | null }): Command =>
+        (state, dispatch) =>
+          this.handleAttrChange(state, dispatch, { icon: attrs?.icon ?? null }),
+      setNoticeColor:
+        (attrs?: { color?: string | null }): Command =>
+        (state, dispatch) =>
+          this.handleAttrChange(state, dispatch, {
+            color:
+              attrs?.color && validateColorHex(attrs.color)
+                ? attrs.color
+                : null,
+          }),
     };
   }
+
+  handleAttrChange = (
+    state: EditorState,
+    dispatch: ((tr: Transaction) => void) | undefined,
+    attrs: Record<string, Primitive>
+  ): boolean => {
+    const notice = findParentNodeClosestToPos(
+      state.selection.$from,
+      (node) => node.type === state.schema.nodes.container_notice
+    );
+
+    if (!notice) {
+      return false;
+    }
+
+    dispatch?.(
+      state.tr.setNodeMarkup(notice.pos, undefined, {
+        ...notice.node.attrs,
+        ...attrs,
+      })
+    );
+    return true;
+  };
 
   handleStyleChange = (
     state: EditorState,
@@ -149,7 +252,9 @@ export default class Notice extends Node {
     const { node } = props;
 
     let icon;
-    if (node.attrs.style === NoticeTypes.Tip) {
+    if (node.attrs.icon) {
+      icon = <span className="emoji">{node.attrs.icon}</span>;
+    } else if (node.attrs.style === NoticeTypes.Tip) {
       icon = <StarredIcon />;
     } else if (node.attrs.style === NoticeTypes.Warning) {
       icon = <WarningIcon />;
@@ -160,7 +265,7 @@ export default class Notice extends Node {
     }
 
     return (
-      <div className={`${EditorStyleHelper.notice} ${node.attrs.style}`}>
+      <div className={Notice.className(node)} style={Notice.colorVars(node)}>
         <div className={EditorStyleHelper.noticeIcon} contentEditable={false}>
           {icon}
         </div>
@@ -179,7 +284,13 @@ export default class Notice extends Node {
   toMarkdown(state: MarkdownSerializerState, node: ProsemirrorNode) {
     // Separate writes, so that a list or quote delimiter also prefixes the opener.
     state.write("\n");
-    state.write(":::" + (node.attrs.style || "info") + "\n");
+    state.write(
+      ":::" +
+        (node.attrs.style || "info") +
+        (node.attrs.icon ? ` icon=${node.attrs.icon}` : "") +
+        (node.attrs.color ? ` color=${node.attrs.color}` : "") +
+        "\n"
+    );
     state.renderContent(node);
     state.ensureNewLine();
     state.write(":::");
@@ -189,7 +300,23 @@ export default class Notice extends Node {
   parseMarkdown() {
     return {
       block: "container_notice",
-      getAttrs: (tok: Token) => ({ style: tok.info }),
+      getAttrs: (tok: Token) => {
+        const [style, ...options] = tok.info.trim().split(/\s+/);
+        const values = Object.fromEntries(
+          options.map((option) => {
+            const index = option.indexOf("=");
+            return index === -1
+              ? [option, ""]
+              : [option.slice(0, index), option.slice(index + 1)];
+          })
+        );
+
+        return {
+          style,
+          icon: values.icon || null,
+          color: validateColorHex(values.color ?? "") ? values.color : null,
+        };
+      },
     };
   }
 }

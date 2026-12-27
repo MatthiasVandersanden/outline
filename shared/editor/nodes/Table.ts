@@ -17,6 +17,7 @@ import {
   addColumnAfter,
   addRowAndMoveSelection,
   setColumnAttr,
+  setColumnFormat,
   setRowAttr,
   createTable,
   exportTable,
@@ -98,6 +99,7 @@ export default class Table extends Node {
     return {
       createTable,
       setColumnAttr,
+      setColumnFormat,
       setRowAttr,
       setTableAttr,
       sortTable,

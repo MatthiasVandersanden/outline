@@ -42,6 +42,16 @@ export function draftsPath(): string {
 }
 
 /**
+ * Returns the path to the screen that lists the documents with a tag.
+ *
+ * @param tag the name of the tag.
+ * @returns the tag path.
+ */
+export function tagPath(tag: string): string {
+  return `/tags/${encodeURIComponent(tag)}`;
+}
+
+/**
  * Returns the path to the archive screen.
  *
  * @returns the archive path.

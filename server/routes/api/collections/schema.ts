@@ -5,10 +5,14 @@ import {
   CollectionPermission,
   CollectionStatusFilter,
   FileOperationFormat,
+  PropertyType,
+  RollupAggregate,
 } from "@shared/types";
+import { titlePropertyId, updatedAtPropertyId } from "@shared/utils/properties";
 import {
   CollectionValidation,
   DeprecationValidation,
+  PropertyValidation,
 } from "@shared/validations";
 import { Collection } from "@server/models";
 import { zodIconType, zodIdType, zodShareIdType } from "@server/utils/zod";
@@ -28,6 +32,44 @@ const refineBodyContent = <T extends { description?: unknown; data?: unknown }>(
 const bodyContentError = {
   error: "Only one of description or data may be provided",
 };
+
+const PropertyIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,36}$/, { message: "Must be a valid property id" })
+  .refine((id) => id !== titlePropertyId && id !== updatedAtPropertyId, {
+    message: "This property id is reserved",
+  });
+
+const PropertyNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(PropertyValidation.maxNameLength);
+
+const PropertyDefinitionSchema = z.object({
+  id: PropertyIdSchema,
+  name: PropertyNameSchema,
+  type: z.enum(PropertyType),
+  options: z
+    .array(
+      z.object({
+        id: PropertyIdSchema,
+        name: PropertyNameSchema,
+        color: z
+          .string()
+          .regex(ValidateColor.regex, { message: ValidateColor.message }),
+      })
+    )
+    .max(PropertyValidation.maxOptions)
+    .optional(),
+  rollup: z
+    .object({
+      relationId: PropertyIdSchema,
+      propertyId: PropertyIdSchema.nullable(),
+      aggregate: z.enum(RollupAggregate),
+    })
+    .optional(),
+});
 
 export const CollectionsCreateSchema = BaseSchema.extend({
   body: z
@@ -59,6 +101,8 @@ export const CollectionsCreateSchema = BaseSchema.extend({
         })
         .optional(),
       commenting: z.boolean().nullish(),
+      /** ID of the collection to nest the new collection in */
+      parentCollectionId: z.uuid().nullish(),
       templateManagement: z
         .enum([CollectionPermission.Admin, CollectionPermission.ReadWrite])
         .prefault(CollectionPermission.Admin),
@@ -233,6 +277,18 @@ export const CollectionsUpdateSchema = BaseSchema.extend({
       .optional(),
     sharing: z.boolean().optional(),
     commenting: z.boolean().nullish(),
+    /** ID of the collection to nest this collection in, null for top level */
+    parentCollectionId: z.uuid().nullish(),
+    /** The properties that the documents of the collection can have */
+    propertyDefinitions: z
+      .array(PropertyDefinitionSchema)
+      .max(PropertyValidation.maxDefinitions)
+      .refine(
+        (definitions) =>
+          new Set(definitions.map((d) => d.id)).size === definitions.length,
+        { message: "Property ids must be unique" }
+      )
+      .optional(),
     templateManagement: z
       .enum([CollectionPermission.Admin, CollectionPermission.ReadWrite])
       .optional(),

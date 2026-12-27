@@ -300,6 +300,14 @@ export type DocumentEvent = BaseEvent<Document> &
         collectionId: string;
         createdAt: string;
       }
+    | {
+        name: "documents.add_reaction" | "documents.remove_reaction";
+        documentId: string;
+        collectionId: string;
+        data: {
+          emoji: string;
+        };
+      }
     | DocumentMovedEvent
     | AccessRequestEvent
   );

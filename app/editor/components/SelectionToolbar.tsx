@@ -11,6 +11,7 @@ import {
   getMarkRangeNodeSelection,
 } from "@shared/editor/queries/getMarkRange";
 import { isInCode } from "@shared/editor/queries/isInCode";
+import { findParentNode } from "@shared/editor/queries/findParentNode";
 import { isInNotice } from "@shared/editor/queries/isInNotice";
 import { MenuType, type MenuItem } from "@shared/editor/types";
 import useBoolean from "~/hooks/useBoolean";
@@ -104,6 +105,9 @@ export const SelectionToolbar = observer(function SelectionToolbar(
 
   const isCodeSelection = isInCode(state, { onlyBlock: true });
   const isNoticeSelection = isInNotice(state);
+  const isColumnsSelection =
+    !readOnly &&
+    !!findParentNode((node) => node.type.name === "columns")(selection);
 
   React.useLayoutEffect(() => {
     if (!isActive) {
@@ -123,7 +127,7 @@ export const SelectionToolbar = observer(function SelectionToolbar(
       setActiveToolbar(Toolbar.Menu);
     } else if (!selection.empty) {
       setActiveToolbar(Toolbar.Menu);
-    } else if (isNoticeSelection && selection.empty) {
+    } else if ((isNoticeSelection || isColumnsSelection) && selection.empty) {
       setActiveToolbar(Toolbar.Menu);
     } else if (selection.empty) {
       setActiveToolbar(null);
@@ -139,6 +143,7 @@ export const SelectionToolbar = observer(function SelectionToolbar(
     isEmbedSelection,
     isCodeSelection,
     isNoticeSelection,
+    isColumnsSelection,
   ]);
 
   // Focus is re-armed when the link editor closes rather than whenever the

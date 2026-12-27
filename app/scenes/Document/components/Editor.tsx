@@ -3,7 +3,9 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { useMergeRefs } from "react-merge-refs";
 import { useLocation, useRouteMatch } from "react-router-dom";
+import { ImageIcon } from "outline-icons";
 import styled from "styled-components";
+import { s } from "@shared/styles";
 import Text from "@shared/components/Text";
 import type { CommentAnchor } from "@shared/editor/commands/comment";
 import { richExtensions, withComments } from "@shared/editor/nodes";
@@ -20,6 +22,7 @@ import Editor from "~/components/Editor";
 import { useSplitView } from "~/components/SplitView/context";
 import type { Editor as SharedEditor } from "~/editor";
 import Flex from "~/components/Flex";
+import NudeButton from "~/components/NudeButton";
 import { headerMetaStyles } from "~/components/HeaderMeta";
 import PlaceholderDocument from "~/components/PlaceholderDocument";
 import Time from "~/components/Time";
@@ -38,7 +41,11 @@ import {
 } from "~/utils/routeHelpers";
 import { decodeURIComponentSafe } from "~/utils/urls";
 import MultiplayerEditor from "./AsyncMultiplayerEditor";
+import { CoverPicker } from "./DocumentCover";
 import DocumentMeta from "./DocumentMeta";
+import { DocumentProperties, DocumentPropertyAdd } from "./DocumentProperties";
+import { DocumentReactions } from "./DocumentReactions";
+import { DocumentTags } from "./DocumentTags";
 import DocumentTitle from "./DocumentTitle";
 import { first } from "es-toolkit/compat";
 import useShare from "@shared/hooks/useShare";
@@ -221,9 +228,26 @@ function DocumentEditor(props: Props) {
   );
 
   const direction = titleRef.current?.getComputedDirection();
+  const canAddCover =
+    !shareId &&
+    document instanceof Document &&
+    !document.coverImage &&
+    !document.isLocked &&
+    document.isActive &&
+    can.update;
 
   return (
     <Flex auto column>
+      {canAddCover && (
+        <AddCover>
+          <CoverPicker document={document}>
+            <AddCoverButton>
+              <ImageIcon size={20} />
+              {t("Add cover")}
+            </AddCoverButton>
+          </CoverPicker>
+        </AddCover>
+      )}
       <DocumentTitle
         ref={titleRef}
         readOnly={readOnly}
@@ -258,6 +282,22 @@ function DocumentEditor(props: Props) {
           rtl={direction === "rtl"}
         />
       ) : null}
+      {!shareId && user && document instanceof Document && !rest.template && (
+        <TitleExtras align="center" wrap>
+          <DocumentTags
+            document={document}
+            canUpdate={can.update && document.isActive}
+          />
+          <DocumentPropertyAdd document={document} />
+          <DocumentReactions document={document} />
+        </TitleExtras>
+      )}
+      {!shareId && user && document instanceof Document && !rest.template && (
+        <DocumentProperties
+          document={document}
+          canUpdate={can.update && document.isActive && !document.isLocked}
+        />
+      )}
       {/* The editor core loads lazily and can suspend after the title and
           meta above have mounted. A nested boundary prevents that suspension
           from hiding mounted content, which would detach refs mid-commit. */}
@@ -304,6 +344,66 @@ function DocumentEditor(props: Props) {
     </Flex>
   );
 }
+
+// The tags and reactions, in the space between the meta line and the content.
+const TitleExtras = styled(Flex)`
+  position: relative;
+  z-index: 1;
+  gap: 6px 16px;
+  margin: -1.2em 0 1.2em;
+  min-height: 28px;
+  user-select: none;
+`;
+
+const AddCoverButton = styled(NudeButton)`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  height: 28px;
+  padding: 0 8px 0 4px;
+  color: ${s("textTertiary")};
+  font-size: 14px;
+
+  &:hover,
+  &[aria-expanded="true"] {
+    color: ${s("textSecondary")};
+    background: ${s("sidebarControlHoverBackground")};
+  }
+`;
+
+// Sits in the space above the title without moving it, and shows when the
+// pointer is over the top of the document or the button has focus.
+const AddCover = styled.div`
+  position: relative;
+  height: 0;
+  z-index: 1;
+  user-select: none;
+
+  ${AddCoverButton} {
+    position: absolute;
+    top: 8px;
+    left: -4px;
+    opacity: 0;
+    transition: opacity 100ms ease-in-out;
+  }
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 14vh;
+  }
+
+  &:hover ${AddCoverButton}, ${AddCoverButton}:focus-visible,
+  ${AddCoverButton}[aria-expanded="true"] {
+    opacity: 1;
+  }
+
+  @media print {
+    display: none;
+  }
+`;
 
 const SharedMeta = styled(Text)`
   ${headerMetaStyles}

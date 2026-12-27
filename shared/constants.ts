@@ -109,6 +109,7 @@ export const TeamPreferenceDefaults: TeamPreferences = {
   [TeamPreference.PersonalDocs]: true,
   [TeamPreference.DefaultShareExpiryDays]: 0,
   [TeamPreference.SessionLengthDays]: 90,
+  [TeamPreference.HomeDocumentId]: null,
 };
 
 export const DocumentPreferenceDefaults: DocumentPreferences = {

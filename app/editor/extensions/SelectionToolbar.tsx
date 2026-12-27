@@ -4,6 +4,7 @@ import { NodeSelection, Plugin, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { WidgetProps } from "@shared/editor/lib/Extension";
 import Extension from "@shared/editor/lib/Extension";
+import { findParentNode } from "@shared/editor/queries/findParentNode";
 import { isInNotice } from "@shared/editor/queries/isInNotice";
 import { isMarkActive } from "@shared/editor/queries/isMarkActive";
 import { isNodeActive } from "@shared/editor/queries/isNodeActive";
@@ -153,7 +154,10 @@ export default class SelectionToolbarExtension extends Extension {
     if (
       isNodeActive(schema.nodes.code_block)(state) ||
       isNodeActive(schema.nodes.code_fence)(state) ||
-      (isInNotice(state) && selection.from > 0)
+      (isInNotice(state) && selection.from > 0) ||
+      (selection.empty &&
+        view.editable &&
+        !!findParentNode((node) => node.type.name === "columns")(selection))
     ) {
       return this.isBlockToolbarAllowed(view, prevState) ? selection : false;
     }

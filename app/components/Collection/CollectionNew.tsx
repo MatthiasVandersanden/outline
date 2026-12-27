@@ -10,16 +10,21 @@ import { CollectionForm } from "./CollectionForm";
 
 type Props = {
   onSubmit: () => void;
+  /** The id of the collection to nest the new collection in, if any. */
+  parentCollectionId?: string;
 };
 
 export const CollectionNew = observer(function CollectionNew_({
   onSubmit,
+  parentCollectionId,
 }: Props) {
   const { collections } = useStores();
   const handleSubmit = useCallback(
     async (data: FormData) => {
       try {
-        const collection = await collections.save(data);
+        const collection = await collections.save(
+          parentCollectionId ? { ...data, parentCollectionId } : data
+        );
         // Avoid flash of loading state for the new collection, we know it's empty.
         runInAction(() => {
           collection.documents = [];
@@ -30,7 +35,7 @@ export const CollectionNew = observer(function CollectionNew_({
         toast.error(errToString(error));
       }
     },
-    [collections, onSubmit]
+    [collections, onSubmit, parentCollectionId]
   );
 
   return <CollectionForm handleSubmit={handleSubmit} />;

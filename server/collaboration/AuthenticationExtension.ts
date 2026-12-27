@@ -137,7 +137,7 @@ export default class AuthenticationExtension implements Extension {
 
     // set document to read only for the current user, thus changes will not be
     // accepted and synced to other clients
-    if (!can(user, "update", document)) {
+    if (!can(user, "update", document) || document.isLocked) {
       connection.readOnly = true;
     }
 

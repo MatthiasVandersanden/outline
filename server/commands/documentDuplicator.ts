@@ -255,6 +255,9 @@ async function duplicateRoots(
       icon: original.icon,
       color: original.color,
       fullWidth: original.fullWidth,
+      coverImage: original.coverImage,
+      coverPosition: original.coverPosition,
+      tags: original.tags,
       preferences: original.preferences,
       title: item.title,
       content: ProsemirrorHelper.replaceDocumentReferences(

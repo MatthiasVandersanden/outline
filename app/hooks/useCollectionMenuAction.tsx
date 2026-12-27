@@ -19,6 +19,8 @@ import {
   importDocument,
   openCollectionInSplit,
   sortCollection,
+  createNestedCollection,
+  nestCollection,
 } from "~/actions/definitions/collections";
 import { renameActionFactory } from "~/actions/definitions/common";
 import { ActiveCollectionSection } from "~/actions/sections";
@@ -41,6 +43,7 @@ export function useCollectionMenuAction({ collectionId, onRename }: Props) {
       ActionSeparator,
       createDocument,
       importDocument,
+      createNestedCollection,
       ActionSeparator,
       renameActionFactory({
         section: ActiveCollectionSection,
@@ -52,6 +55,7 @@ export function useCollectionMenuAction({ collectionId, onRename }: Props) {
       createTemplate,
       duplicateCollection,
       sortCollection,
+      nestCollection,
       exportCollection,
       archiveCollection,
       openCollectionInSplit,

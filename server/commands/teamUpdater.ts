@@ -7,6 +7,7 @@ import type { User } from "@server/models";
 import {
   AuthenticationProvider,
   Collection,
+  Document,
   Team,
   TeamDomain,
 } from "@server/models";
@@ -121,6 +122,22 @@ const teamUpdater = async (ctx: Context, { params, user, team }: Props) => {
         value !== team.getPreference(key)
       ) {
         authorize(user, ability, team);
+      }
+    }
+
+    // The home document is shown to everyone, each user still needs access to
+    // the document to see it.
+    const homeDocumentId = preferences[TeamPreference.HomeDocumentId];
+    if (
+      homeDocumentId &&
+      homeDocumentId !== team.getPreference(TeamPreference.HomeDocumentId)
+    ) {
+      const document = await Document.findByPkWithCtx(ctx, homeDocumentId, {
+        includeContent: false,
+      });
+      authorize(user, "read", document);
+      if (!document.publishedAt || !document.isActive) {
+        throw ValidationError("The home document must be published");
       }
     }
 

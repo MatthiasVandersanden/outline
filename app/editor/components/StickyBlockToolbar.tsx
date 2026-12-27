@@ -53,7 +53,8 @@ function getBlockElement(view: EditorView): HTMLElement | null {
     : (findParentNode(isCode)(selection) ??
       findParentNode((node) => node.type.name === "container_notice")(
         selection
-      ));
+      ) ??
+      findParentNode((node) => node.type.name === "columns")(selection));
   if (!block) {
     return null;
   }

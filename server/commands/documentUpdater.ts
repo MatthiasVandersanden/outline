@@ -1,7 +1,13 @@
 import { difference } from "es-toolkit";
 import type { DocumentPreferences, TextEditMode } from "@shared/types";
 import { DocumentConflictError, ValidationError } from "@server/errors";
-import { Document } from "@server/models";
+import AuthenticationExtension from "@server/collaboration/AuthenticationExtension";
+import Logger from "@server/logging/Logger";
+import { Collection, Document } from "@server/models";
+import { afterCommit } from "@server/storage/transaction";
+import { toError } from "@shared/utils/error";
+import { normalizePropertyValue } from "@shared/utils/properties";
+import { normalizeTags } from "@shared/utils/tags";
 import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
 import { TextHelper } from "@server/models/helpers/TextHelper";
 import type { Context } from "@server/types";
@@ -23,6 +29,16 @@ type Props = {
   templateId?: string | null;
   /** If the document should be displayed full-width on the screen */
   fullWidth?: boolean;
+  /** The cover displayed above the title, null to remove it */
+  coverImage?: string | null;
+  /** The vertical position of the cover image, as a percentage */
+  coverPosition?: number;
+  /** Whether the content of the document is locked against edits */
+  locked?: boolean;
+  /** The tags of the document, replacing the current ones */
+  tags?: string[];
+  /** Property values to change, by property id, null clears one */
+  properties?: Record<string, unknown>;
   /** Display preferences for the document, merged with existing values */
   preferences?: DocumentPreferences | null;
   /** Whether insights should be visible on the document */
@@ -61,6 +77,11 @@ export default async function documentUpdater(
     editorVersion,
     templateId,
     fullWidth,
+    coverImage,
+    coverPosition,
+    locked,
+    tags,
+    properties,
     preferences,
     insightsEnabled,
     editMode,
@@ -90,8 +111,77 @@ export default async function documentUpdater(
     editorVersion: editorVersion || undefined,
     templateId: templateId || undefined,
     fullWidth,
+    coverImage,
+    coverPosition,
     insightsEnabled,
   });
+
+  if (properties !== undefined && Object.keys(properties).length) {
+    const collection = document.collectionId
+      ? await Collection.unscoped().findOne({
+          attributes: ["id", "propertyDefinitions"],
+          where: { id: document.collectionId },
+          transaction,
+        })
+      : null;
+    const definitions = new Map(
+      (collection?.propertyDefinitions ?? []).map((d) => [d.id, d])
+    );
+
+    // The stored object is replaced, not changed in place.
+    const next = { ...document.properties };
+    for (const [id, value] of Object.entries(properties)) {
+      const definition = definitions.get(id);
+      if (!definition) {
+        throw ValidationError(`The property ${id} does not exist`);
+      }
+      const result = normalizePropertyValue(definition, value);
+      if (!result.ok) {
+        throw ValidationError(result.message);
+      }
+      if (result.value === null) {
+        delete next[id];
+      } else {
+        next[id] = result.value;
+      }
+    }
+    document.properties = Object.keys(next).length ? next : null;
+  }
+
+  if (tags !== undefined) {
+    document.tags = normalizeTags(tags);
+  }
+
+  // The position belongs to the cover image, so it is cleared with it.
+  if (coverImage === null) {
+    document.coverPosition = null;
+  }
+
+  // A change of the text is checked against the lock as it was before this
+  // update, so that a document cannot be unlocked and edited in one request.
+  if (text !== undefined && document.isLocked) {
+    throw ValidationError("The document is locked and cannot be edited");
+  }
+
+  if (locked !== undefined && locked !== document.isLocked) {
+    document.lockedAt = locked ? new Date() : null;
+    document.lockedById = locked ? user.id : null;
+
+    // Open collaboration connections keep the access they were given, so they
+    // are closed and connect again as read-only or writable.
+    await afterCommit(transaction, async () => {
+      try {
+        await AuthenticationExtension.invalidate({
+          documentIds: [document.id],
+        });
+      } catch (err) {
+        Logger.error(
+          "Failed to close collaboration connections of a locked document",
+          toError(err)
+        );
+      }
+    });
+  }
   if (preferences) {
     document.preferences = {
       ...document.preferences,

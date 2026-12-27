@@ -1,3 +1,4 @@
+import { isValidColumnFormat } from "../lib/formula";
 import { GapCursor } from "prosemirror-gapcursor";
 import type { Node, NodeType } from "prosemirror-model";
 import { Slice } from "prosemirror-model";
@@ -886,6 +887,47 @@ export function setColumnAttr({
         });
       });
 
+      restoreColumnSelection(tr, rect.tableStart, index);
+      dispatch(tr);
+    }
+    return true;
+  };
+}
+
+/**
+ * Set the type of a column. The type is stored on the first cell of the
+ * column, so that it stays with the column when rows are added or sorted.
+ *
+ * @param attrs the index of the column and its type, null for plain text.
+ * @returns the command.
+ */
+export function setColumnFormat({
+  index,
+  format,
+}: {
+  index: number;
+  format: string | null;
+}): Command {
+  return (state, dispatch) => {
+    if (!isInTable(state) || !isValidColumnFormat(format)) {
+      return false;
+    }
+
+    const rect = selectedRect(state);
+    if (index < 0 || index >= rect.map.width) {
+      return false;
+    }
+
+    if (dispatch) {
+      const pos = rect.tableStart + rect.map.map[index];
+      const node = state.doc.nodeAt(pos);
+      if (!node) {
+        return false;
+      }
+      const tr = state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        format: format || null,
+      });
       restoreColumnSelection(tr, rect.tableStart, index);
       dispatch(tr);
     }

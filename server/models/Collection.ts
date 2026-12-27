@@ -48,6 +48,7 @@ import {
 import type {
   CollectionSort,
   ImportableIntegrationService,
+  PropertyDefinition,
   ProsemirrorData,
   SourceMetadata,
   NavigationNode,
@@ -342,6 +343,19 @@ class Collection extends ParanoidModel<
   @Column(DataType.JSONB)
   sourceMetadata: SourceMetadata | null;
 
+  /** The properties that the documents of this collection can have. */
+  @AllowNull
+  @Column(DataType.JSONB)
+  propertyDefinitions: PropertyDefinition[] | null;
+
+  /**
+   * The collection that this collection is nested in. Nesting only organizes
+   * collections, each collection keeps its own permissions.
+   */
+  @AllowNull
+  @Column(DataType.UUID)
+  parentCollectionId: string | null;
+
   // getters
 
   /** The frontend path to this collection. */
@@ -440,6 +454,25 @@ class Collection extends ParanoidModel<
     if (total === 1) {
       throw ValidationError("Cannot delete last collection");
     }
+  }
+
+  /**
+   * Collections nested in a deleted collection move up to its parent.
+   */
+  @BeforeDestroy
+  static async moveNestedCollections(
+    model: Collection,
+    options: DestroyOptions
+  ) {
+    await this.unscoped().update(
+      { parentCollectionId: model.parentCollectionId },
+      {
+        where: { teamId: model.teamId, parentCollectionId: model.id },
+        transaction: options.transaction,
+        hooks: false,
+        silent: true,
+      }
+    );
   }
 
   @BeforeDestroy
@@ -1315,6 +1348,54 @@ class Collection extends ParanoidModel<
     );
 
     return this;
+  };
+
+  /**
+   * Nest this collection in another collection, or move it to the top level.
+   * The change is applied to the instance, and is not saved.
+   *
+   * @param parent the collection to nest this collection in, or null.
+   * @param options the transaction to read the ancestors in, if any.
+   * @throws ValidationError if the parent is in another workspace, is not
+   * active, is nested in this collection, or is nested too deep.
+   */
+  setParentCollection = async (
+    parent: Collection | null,
+    options: { transaction?: Transaction | null } = {}
+  ) => {
+    if (!parent) {
+      this.parentCollectionId = null;
+      return;
+    }
+    if (parent.teamId !== this.teamId || !parent.isActive || parent.ownerId) {
+      throw ValidationError("A collection cannot be nested in this collection");
+    }
+
+    // Walk up from the new parent. Meeting this collection means a loop.
+    let depth = 1;
+    let ancestor: Pick<Collection, "id" | "parentCollectionId"> | null = parent;
+    while (ancestor) {
+      if (ancestor.id === this.id) {
+        throw ValidationError(
+          "A collection cannot be nested in itself or in a collection inside it"
+        );
+      }
+      depth += 1;
+      if (depth > CollectionValidation.maxNestingDepth) {
+        throw ValidationError(
+          `Collections can be nested at most ${CollectionValidation.maxNestingDepth} levels deep`
+        );
+      }
+      ancestor = ancestor.parentCollectionId
+        ? await Collection.unscoped().findOne({
+            attributes: ["id", "parentCollectionId"],
+            where: { id: ancestor.parentCollectionId, teamId: this.teamId },
+            transaction: options.transaction,
+          })
+        : null;
+    }
+
+    this.parentCollectionId = parent.id;
   };
 
   /**

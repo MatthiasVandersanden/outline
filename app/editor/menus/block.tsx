@@ -18,6 +18,13 @@ import {
   MathIcon,
   EmbedIcon,
   CollapseIcon,
+  TableOfContentsIcon,
+  GoToIcon,
+  SplitIcon,
+  BrowserIcon,
+  DatabaseIcon,
+  HashtagIcon,
+  SubscribeIcon,
 } from "outline-icons";
 import * as React from "react";
 import styled from "styled-components";
@@ -120,6 +127,12 @@ export default function blockMenuItems(
       keywords: "movie avi mp4 film upload player",
     },
     {
+      name: "audio",
+      title: t("Audio"),
+      icon: <SubscribeIcon />,
+      keywords: "sound music mp3 wav podcast recording upload player",
+    },
+    {
       name: "attachment",
       title: t("Embed PDF"),
       icon: <PDFIcon />,
@@ -197,6 +210,66 @@ export default function blockMenuItems(
           label: modelId,
         };
       },
+    },
+    {
+      name: "footnote",
+      title: t("Footnote"),
+      icon: <HashtagIcon />,
+      keywords: "reference citation note source",
+    },
+    {
+      name: "separator",
+    },
+    {
+      name: "table_of_contents",
+      title: t("Table of contents"),
+      icon: <TableOfContentsIcon />,
+      keywords: "toc outline headings index navigation",
+    },
+    {
+      name: "breadcrumbs",
+      title: t("Breadcrumbs"),
+      icon: <GoToIcon />,
+      keywords: "path location navigation parent",
+    },
+    {
+      name: "columns",
+      title: t("2 columns"),
+      icon: <SplitIcon />,
+      keywords: "layout side by side grid two",
+      attrs: { count: 2 },
+    },
+    {
+      name: "columns",
+      title: t("3 columns"),
+      icon: <SplitIcon />,
+      keywords: "layout side by side grid three",
+      attrs: { count: 3 },
+    },
+    {
+      name: "columns",
+      title: t("4 columns"),
+      icon: <SplitIcon />,
+      keywords: "layout side by side grid four",
+      attrs: { count: 4 },
+    },
+    {
+      name: "database",
+      title: t("Database"),
+      icon: <DatabaseIcon />,
+      keywords: "database table view gallery list form properties",
+    },
+    {
+      name: "synced_block",
+      title: t("Synced block"),
+      icon: <SubscribeIcon />,
+      keywords: "synced sync transclude include reuse embed document",
+    },
+    {
+      name: "tabs",
+      title: t("Tabs"),
+      icon: <BrowserIcon />,
+      keywords: "tabbed panel switch sections",
     },
     {
       name: "separator",

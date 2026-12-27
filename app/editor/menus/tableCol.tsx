@@ -12,7 +12,12 @@ import {
   SortAscendingIcon,
   SortDescendingIcon,
   TableColumnsDistributeIcon,
+  CaseSensitiveIcon,
+  HashtagIcon,
+  CalendarIcon,
+  DoneIcon,
 } from "outline-icons";
+import { ColumnFormat } from "@shared/editor/lib/formula";
 import { CellSelection, selectedRect } from "prosemirror-tables";
 import { isNodeActive } from "@shared/editor/queries/isNodeActive";
 import {
@@ -100,7 +105,47 @@ export default function tableColMenuItems(ctx: SelectionContext): MenuItem[] {
       ? activeColor
       : undefined;
 
+  const firstCell = state.doc.nodeAt(
+    tableMap.tableStart + tableMap.map.map[index]
+  );
+  const format: unknown = firstCell?.attrs.format ?? null;
+
   return [
+    {
+      label: t("Column type"),
+      icon: <CaseSensitiveIcon />,
+      visible: !isMultipleColumns,
+      children: [
+        {
+          name: "setColumnFormat",
+          label: t("Text"),
+          icon: <CaseSensitiveIcon />,
+          attrs: { index, format: null },
+          active: () => format === null,
+        },
+        {
+          name: "setColumnFormat",
+          label: t("Number"),
+          icon: <HashtagIcon />,
+          attrs: { index, format: ColumnFormat.Number },
+          active: () => format === ColumnFormat.Number,
+        },
+        {
+          name: "setColumnFormat",
+          label: t("Date"),
+          icon: <CalendarIcon />,
+          attrs: { index, format: ColumnFormat.Date },
+          active: () => format === ColumnFormat.Date,
+        },
+        {
+          name: "setColumnFormat",
+          label: t("Checkbox"),
+          icon: <DoneIcon />,
+          attrs: { index, format: ColumnFormat.Checkbox },
+          active: () => format === ColumnFormat.Checkbox,
+        },
+      ],
+    },
     {
       label: t("Align"),
       icon: <AlignCenterIcon />,

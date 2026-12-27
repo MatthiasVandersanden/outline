@@ -236,6 +236,68 @@ export class EditorStyleHelper {
   /** Container for a rendered Mermaid diagram */
   static readonly mermaidDiagram = "mermaid-diagram-wrapper";
 
+  // Layout blocks
+
+  /** Table of contents block */
+  static readonly tableOfContents = "table-of-contents-block";
+
+  /** Breadcrumbs block */
+  static readonly breadcrumbs = "breadcrumbs-block";
+
+  /** Audio block */
+  static readonly audio = "audio-block";
+
+  /** Row of columns */
+  static readonly columns = "columns-block";
+
+  /** A single column in a row of columns */
+  static readonly column = "column-block";
+
+  /** Tabs container */
+  static readonly tabs = "tabs-block";
+
+  /** Row of tab labels in a tabs container */
+  static readonly tabsBar = "tabs-bar";
+
+  /** Content area of a tabs container */
+  static readonly tabsContent = "tabs-content";
+
+  /** A single tab panel */
+  static readonly tab = "tab-panel";
+
+  /** Inline footnote reference */
+  static readonly footnote = "footnote";
+
+  /** List of footnotes shown at the end of the document */
+  static readonly footnotes = "footnotes";
+
+  /** Database block */
+  static readonly database = "database-block";
+
+  /** Synced block */
+  static readonly syncedBlock = "synced-block";
+
+  /** Table cell that holds a formula, showing its result */
+  static readonly tableFormula = "table-formula";
+
+  /** Table cell that holds a formula and has the cursor in it */
+  static readonly tableFormulaEditing = "table-formula-editing";
+
+  /** Table cell in a number column */
+  static readonly tableCellNumber = "table-cell-number";
+
+  /** Table cell in a date column */
+  static readonly tableCellDate = "table-cell-date";
+
+  /** Table cell in a checkbox column */
+  static readonly tableCellCheckbox = "table-cell-checkbox";
+
+  /** Checkbox shown in a table cell of a checkbox column */
+  static readonly tableCheckbox = "table-checkbox";
+
+  /** Table cell whose text does not fit the type of its column */
+  static readonly tableCellInvalid = "table-cell-invalid";
+
   // Global
 
   /** Minimum padding around editor */

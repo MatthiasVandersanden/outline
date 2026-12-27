@@ -13,8 +13,13 @@ import {
   type FileOperationFormat,
   type NavigationNode,
   NavigationNodeType,
+  type PropertyDefinition,
+  type PropertyOption,
+  PropertyType,
   type ProsemirrorData,
 } from "@shared/types";
+import { v4 as uuidv4 } from "uuid";
+import { colorPalette } from "@shared/constants";
 import { sortNavigationNodes } from "@shared/utils/collections";
 import type CollectionsStore from "~/stores/CollectionsStore";
 import type Document from "~/models/Document";
@@ -85,6 +90,19 @@ export default class Collection extends ParanoidModel {
   @Field
   @observable
   index: string;
+
+  /**
+   * The properties that the documents of this collection can have.
+   */
+  @observable.ref
+  propertyDefinitions: PropertyDefinition[] = [];
+
+  /**
+   * The id of the collection that this collection is nested in, if any.
+   */
+  @Field
+  @observable
+  parentCollectionId: string | null = null;
 
   /** The sort field and direction for documents in the collection. */
   @Field
@@ -296,6 +314,86 @@ export default class Collection extends ParanoidModel {
    *
    * @param document The document properties stored in the collection
    */
+  /**
+   * Add a property that the documents of this collection can have.
+   *
+   * @param name the name of the property.
+   * @param type the type of the property.
+   * @returns the new property definition.
+   */
+  addProperty = async (
+    name: string,
+    type: PropertyType
+  ): Promise<PropertyDefinition> => {
+    const definition: PropertyDefinition = {
+      id: propertyId(),
+      name: name.trim(),
+      type,
+      ...(type === PropertyType.Select || type === PropertyType.MultiSelect
+        ? { options: [] }
+        : {}),
+    };
+    await this.save({
+      propertyDefinitions: [...this.propertyDefinitions, definition],
+    });
+    return definition;
+  };
+
+  /**
+   * Change the name, options or rollup configuration of a property.
+   *
+   * @param id the id of the property.
+   * @param patch the fields to change.
+   * @returns a promise that resolves when the change is saved.
+   */
+  updateProperty = (
+    id: string,
+    patch: Partial<Omit<PropertyDefinition, "id" | "type">>
+  ) =>
+    this.save({
+      propertyDefinitions: this.propertyDefinitions.map((definition) =>
+        definition.id === id ? { ...definition, ...patch } : definition
+      ),
+    });
+
+  /**
+   * Remove a property. Documents keep their stored value, it is not shown.
+   *
+   * @param id the id of the property.
+   * @returns a promise that resolves when the change is saved.
+   */
+  removeProperty = (id: string) =>
+    this.save({
+      propertyDefinitions: this.propertyDefinitions.filter(
+        (definition) => definition.id !== id
+      ),
+    });
+
+  /**
+   * Add an option to a select or multi-select property.
+   *
+   * @param id the id of the property.
+   * @param name the name of the option.
+   * @returns the new option, or undefined if the property does not exist.
+   */
+  addPropertyOption = async (
+    id: string,
+    name: string
+  ): Promise<PropertyOption | undefined> => {
+    const definition = this.propertyDefinitions.find((d) => d.id === id);
+    if (!definition) {
+      return undefined;
+    }
+    const options = definition.options ?? [];
+    const option: PropertyOption = {
+      id: propertyId(),
+      name: name.trim(),
+      color: colorPalette[(options.length + 1) % colorPalette.length],
+    };
+    await this.updateProperty(id, { options: [...options, option] });
+    return option;
+  };
+
   @action
   updateDocument(
     document: Pick<Document, "id" | "title" | "path" | "color" | "icon">
@@ -497,4 +595,13 @@ export default class Collection extends ParanoidModel {
   }
 
   private documentsFetch = new CoalescedFetch();
+}
+
+/**
+ * Make an id for a property or an option of a property.
+ *
+ * @returns a short random id.
+ */
+function propertyId(): string {
+  return uuidv4().replace(/-/g, "").slice(0, 10);
 }

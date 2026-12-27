@@ -8,6 +8,7 @@ export * from "./navigation";
 export * from "./notifications";
 export * from "./permissions";
 export * from "./plans";
+export * from "./properties";
 export * from "./prosemirror";
 export * from "./team";
 export * from "./unfurl";

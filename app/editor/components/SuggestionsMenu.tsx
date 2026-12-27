@@ -413,6 +413,8 @@ function SuggestionsMenu<T extends MenuItem>(props: Props<T>) {
           );
         case "video":
           return triggerFilePick("video/*", attrs);
+        case "audio":
+          return triggerFilePick("audio/*", attrs);
         case "attachment":
           return triggerFilePick(
             (attrs?.accept as string | undefined) ?? "*",

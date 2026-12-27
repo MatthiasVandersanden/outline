@@ -2,6 +2,7 @@ import { faker } from "@faker-js/faker";
 import { TeamDomain } from "@server/models";
 import {
   buildAdmin,
+  buildDocument,
   buildCollection,
   buildSubdomain,
   buildTeam,
@@ -374,5 +375,38 @@ describe("#team.update", () => {
     const body3 = await res3.json();
     expect(res3.status).toEqual(200);
     expect(body3.data.team.defaultCollectionId).toEqual(null);
+  });
+});
+
+describe("home document preference", () => {
+  it("should store a published document as the home document", async () => {
+    const admin = await buildAdmin();
+    const document = await buildDocument({
+      teamId: admin.teamId,
+      userId: admin.id,
+    });
+
+    const res = await server.post("/api/team.update", admin, {
+      body: { preferences: { homeDocumentId: document.id } },
+    });
+    const body = await res.json();
+    expect(res.status).toEqual(200);
+    expect(body.data.preferences.homeDocumentId).toEqual(document.id);
+
+    const cleared = await server.post("/api/team.update", admin, {
+      body: { preferences: { homeDocumentId: null } },
+    });
+    expect(cleared.status).toEqual(200);
+    expect((await cleared.json()).data.preferences.homeDocumentId).toBeNull();
+  });
+
+  it("should reject a document from another workspace", async () => {
+    const admin = await buildAdmin();
+    const document = await buildDocument();
+
+    const res = await server.post("/api/team.update", admin, {
+      body: { preferences: { homeDocumentId: document.id } },
+    });
+    expect(res.status).toEqual(403);
   });
 });

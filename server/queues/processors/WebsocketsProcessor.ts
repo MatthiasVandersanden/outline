@@ -238,6 +238,21 @@ export default class WebsocketsProcessor {
         return socketio.to(channels).emit(event.name, data);
       }
 
+      case "documents.add_reaction":
+      case "documents.remove_reaction": {
+        const document = await Document.findByPk(event.documentId);
+        if (!document) {
+          return;
+        }
+        const [data, channels] = await Promise.all([
+          presentDocument(undefined, document, { includeData: false }),
+          this.getDocumentEventChannels(event, document),
+        ]);
+
+        // Clients merge the payload into the document they hold.
+        return socketio.to(channels).emit("documents.update", data);
+      }
+
       case "documents.move": {
         const documents = await Document.unsafeFindAll({
           where: {

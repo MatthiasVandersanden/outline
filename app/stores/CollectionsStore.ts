@@ -12,6 +12,8 @@ import { client } from "~/utils/ApiClient";
 import IndexedStore from "./base/IndexedStore";
 import type RootStore from "./RootStore";
 
+const emptyCollections: Collection[] = [];
+
 export default class CollectionsStore extends IndexedStore<Collection> {
   constructor(rootStore: RootStore) {
     super(rootStore, Collection);
@@ -34,6 +36,65 @@ export default class CollectionsStore extends IndexedStore<Collection> {
   @computed
   get allActive() {
     return this.orderedData.filter((c) => c.isActive && !c.isPersonal);
+  }
+
+  /**
+   * The active collections nested in each collection, by the id of the parent.
+   * A collection whose parent is not available to the user is not included,
+   * it is a root collection.
+   */
+  @computed
+  get nestedByParentId(): Map<string, Collection[]> {
+    const active = new Set(this.allActive.map((c) => c.id));
+    const nested = new Map<string, Collection[]>();
+
+    for (const collection of this.allActive) {
+      const parentId = collection.parentCollectionId;
+      if (!parentId || !active.has(parentId)) {
+        continue;
+      }
+      nested.set(parentId, [...(nested.get(parentId) ?? []), collection]);
+    }
+    return nested;
+  }
+
+  /** Active collections that are not nested in another available collection. */
+  @computed
+  get rootCollections(): Collection[] {
+    const active = new Set(this.allActive.map((c) => c.id));
+    return this.allActive.filter(
+      (c) => !c.parentCollectionId || !active.has(c.parentCollectionId)
+    );
+  }
+
+  /**
+   * The active collections nested directly in a collection.
+   *
+   * @param collectionId the id of the parent collection.
+   * @returns the nested collections, in sidebar order.
+   */
+  nestedIn(collectionId: string): Collection[] {
+    return this.nestedByParentId.get(collectionId) ?? emptyCollections;
+  }
+
+  /**
+   * Whether a collection is nested, at any depth, in another collection.
+   *
+   * @param collectionId the id of the collection that may be nested.
+   * @param ancestorId the id of the collection that may contain it.
+   * @returns true if the collection is inside the other collection.
+   */
+  isNestedIn(collectionId: string, ancestorId: string): boolean {
+    const seen = new Set<string>();
+    let current = this.get(collectionId)?.parentCollectionId;
+    while (current && !seen.has(current)) {
+      if (current === ancestorId) {
+        return true;
+      }
+      seen.add(current);
+      current = this.get(current)?.parentCollectionId;
+    }
+    return false;
   }
 
   /**

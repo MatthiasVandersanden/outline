@@ -35,6 +35,10 @@ import {
   leaveDocument,
   permanentlyDeleteDocument,
   toggleDocumentStats,
+  lockDocument,
+  unlockDocument,
+  setHomeDocument,
+  unsetHomeDocument,
 } from "~/actions/definitions/documents";
 import { renameActionFactory } from "~/actions/definitions/common";
 import { ActiveDocumentSection } from "~/actions/sections";
@@ -105,6 +109,10 @@ export function useDocumentMenuAction({
         createNewDocument,
         createNewDocumentInAlphabeticalCollection,
         pinDocument,
+        lockDocument,
+        unlockDocument,
+        setHomeDocument,
+        unsetHomeDocument,
         ActionSeparator,
         openDocumentComments,
         openDocumentHistory,

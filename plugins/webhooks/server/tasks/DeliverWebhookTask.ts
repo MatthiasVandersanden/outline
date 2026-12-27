@@ -307,6 +307,8 @@ export default class DeliverWebhookTask extends BaseTask<Props> {
         await this.handleViewEvent(subscription, event);
         return;
       case "userMemberships.update":
+      case "documents.add_reaction":
+      case "documents.remove_reaction":
         // Ignored
         return;
       case "imports.create":

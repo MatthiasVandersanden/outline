@@ -17,6 +17,7 @@ import {
   setCellAttrs,
 } from "../lib/table";
 import { hasTableRole } from "../queries/table";
+import { isValidColumnFormat } from "../lib/formula";
 import { EditorStyleHelper } from "../styles/EditorStyleHelper";
 import Node from "./Node";
 import { cellBackgroundPresets, findPreset } from "@shared/utils/color";
@@ -54,6 +55,7 @@ export default class TableCell extends Node {
         rowspan: { default: 1 },
         alignment: { default: null, validate: isValidCellAlignment },
         colwidth: { default: null },
+        format: { default: null, validate: isValidColumnFormat },
         marks: {
           default: undefined,
           validate: (value: unknown) =>

@@ -15,6 +15,7 @@ import useBoolean from "~/hooks/useBoolean";
 import { documentEditPath } from "~/utils/routeHelpers";
 import { useDropToChangeCollection } from "../hooks/useDragAndDrop";
 import CollectionLinkChildren from "./CollectionLinkChildren";
+import DraggableCollectionLink from "./DraggableCollectionLink";
 import CollectionRow from "./CollectionRow";
 import { useSidebarContext } from "./SidebarContext";
 
@@ -36,7 +37,8 @@ const CollectionLink: React.FC<Props> = ({
   onClick,
 }: Props) => {
   const [menuOpen, handleMenuOpen, handleMenuClose] = useBoolean();
-  const { documents } = useStores();
+  const { documents, collections } = useStores();
+  const nested = collections.nestedIn(collection.id);
   const history = useHistory();
   const can = usePolicy(collection);
   const sidebarContext = useSidebarContext();
@@ -135,7 +137,21 @@ const CollectionLink: React.FC<Props> = ({
           depth={depth}
           prefetchDocument={documents.prefetchDocument}
         >
-          {newChild}
+          {nested.length > 0 ? (
+            <>
+              {newChild}
+              {nested.map((item, index) => (
+                <DraggableCollectionLink
+                  key={item.id}
+                  collection={item}
+                  belowCollection={nested[index + 1]}
+                  depth={Math.max((depth ?? 0) + 1, 2)}
+                />
+              ))}
+            </>
+          ) : (
+            newChild
+          )}
         </CollectionLinkChildren>
       )}
     </CollectionRow>
