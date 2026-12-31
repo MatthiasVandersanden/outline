@@ -8,12 +8,14 @@ import { databaseTools } from "./tools/databases";
 import { documentTools } from "./tools/documents";
 import { fetchTool } from "./tools/fetch";
 import { notificationTools } from "./tools/notifications";
+import { passageTools } from "./tools/passages";
 import { revisionTools } from "./tools/revisions";
 import { templateTools } from "./tools/templates";
 import { userTools } from "./tools/users";
 import { skillResources, skillsExtensionId } from "./skills";
 import { iconNamesResourceUri } from "./util";
 import { version } from "../../package.json";
+import { EmbeddingClient } from "@server/utils/EmbeddingClient";
 
 /**
  * Creates a fresh MCP server instance with tools filtered by the OAuth
@@ -29,9 +31,12 @@ export function createMcpServer(
   scopes: string[],
   guidance?: string
 ): McpServer {
-  const instructions = guidance
-    ? `${defaultInstructions}\n\n${guidance}`
+  const baseInstructions = EmbeddingClient.isConfigured
+    ? `${defaultInstructions}\n\n${passageInstructions}`
     : defaultInstructions;
+  const instructions = guidance
+    ? `${baseInstructions}\n\n${guidance}`
+    : baseInstructions;
 
   const server = new McpServer(
     {
@@ -101,12 +106,15 @@ export function createMcpServer(
   documentTools(server, scopes);
   fetchTool(server, scopes);
   notificationTools(server, scopes);
+  passageTools(server, scopes);
   revisionTools(server, scopes);
   templateTools(server, scopes);
   userTools(server, scopes);
 
   return server;
 }
+
+const passageInstructions = `To answer a question from the knowledge base, start with the "search_passages" tool: it searches by meaning and returns the relevant passages with links to their sections. Fetch a whole document only when the passages are not enough.`;
 
 const defaultInstructions = `Document markdown content must not begin with a top-level heading (H1) — the title is stored as a separate field, so set it via the title parameter and start the content with body text or a lower-level heading instead.
 

@@ -1030,6 +1030,52 @@ describe("PostgresSearchProvider", () => {
       }
     });
 
+    it("should match words regardless of accents", async () => {
+      const team = await buildTeam();
+      const user = await buildUser({ teamId: team.id });
+      const collection = await buildCollection({
+        teamId: team.id,
+        userId: user.id,
+      });
+      const document = await buildDocument({
+        teamId: team.id,
+        userId: user.id,
+        collectionId: collection.id,
+        title: "Réunion",
+        text: "Le café est prêt à côté de l'entrée",
+      });
+
+      for (const query of ["cafe", "reunion", "pret", "café"]) {
+        const { results } = await provider.searchForUser(user, { query });
+        expect(results.map((result) => result.document.id)).toEqual([
+          document.id,
+        ]);
+      }
+    });
+
+    it("should match accented words that the English stemmer would change", async () => {
+      const team = await buildTeam();
+      const user = await buildUser({ teamId: team.id });
+      const collection = await buildCollection({
+        teamId: team.id,
+        userId: user.id,
+      });
+      const document = await buildDocument({
+        teamId: team.id,
+        userId: user.id,
+        collectionId: collection.id,
+        title: "Prijslijst",
+        text: "De vergoeding voor de opléiding en de cursussen",
+      });
+
+      const { results } = await provider.searchForUser(user, {
+        query: "opleiding cursussen",
+      });
+      expect(results.map((result) => result.document.id)).toEqual([
+        document.id,
+      ]);
+    });
+
     it("should not retry as a quoted query when paging past earlier results", async () => {
       const team = await buildTeam();
       const user = await buildUser({ teamId: team.id });

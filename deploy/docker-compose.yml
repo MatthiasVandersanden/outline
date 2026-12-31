@@ -1,7 +1,8 @@
-# Production stack: the wiki, PostgreSQL, Redis and Caddy for HTTPS.
+# Production stack: the wiki, PostgreSQL with pgvector, Redis, Ollama for the
+# embeddings of semantic search, and Caddy for HTTPS.
 #
 #   1. cp deploy/.env.sample deploy/.env   and fill it in
-#   2. sh deploy/build.sh                  builds the image outline-wiki:latest
+#   2. sh deploy/build.sh                  builds the image outline:latest
 #   3. docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
 #
 # Database migrations run by themselves when the wiki starts.
@@ -9,7 +10,7 @@ name: outline-wiki
 
 services:
   outline:
-    image: ${OUTLINE_IMAGE:-outline-wiki:latest}
+    image: ${OUTLINE_IMAGE:-outline:latest}
     restart: unless-stopped
     env_file: .env
     environment:
@@ -22,6 +23,8 @@ services:
       REDIS_URL: redis://redis:6379
       FILE_STORAGE: local
       FILE_STORAGE_LOCAL_ROOT_DIR: /var/lib/outline/data
+      EMBEDDINGS_URL: http://ollama:11434
+      EMBEDDINGS_MODEL: ${EMBEDDINGS_MODEL:-bge-m3}
     volumes:
       - uploads:/var/lib/outline/data
     depends_on:
@@ -29,11 +32,17 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # The wiki does not wait for the model download. Indexing retries, and
+      # an hourly task indexes whatever was missed.
+      ollama:
+        condition: service_started
     expose:
       - "3000"
 
+  # The official postgres:17 image plus the pgvector extension, so an existing
+  # postgres:17 data volume can be used as is.
   postgres:
-    image: postgres:17
+    image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
       POSTGRES_USER: outline
@@ -56,6 +65,35 @@ services:
       timeout: 5s
       retries: 10
 
+  # Runs the embedding model for semantic search on the CPU. It downloads the
+  # model (about 1.2 GB) on the first start and needs about 2 GB of memory.
+  # Nothing is sent outside the server.
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        ollama serve &
+        pid=$$!
+        until ollama list >/dev/null 2>&1; do sleep 1; done
+        ollama pull "$${EMBEDDINGS_MODEL:-bge-m3}"
+        wait $$pid
+    environment:
+      EMBEDDINGS_MODEL: ${EMBEDDINGS_MODEL:-bge-m3}
+      # Keep the model in memory, so that searches do not wait for it to load.
+      OLLAMA_KEEP_ALIVE: 24h
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    expose:
+      - "11434"
+
   # Terminates HTTPS with an automatic certificate. Leave this service out if
   # the server already has a reverse proxy, and publish port 3000 of the wiki
   # to that proxy instead. The proxy must pass WebSocket upgrades.
@@ -75,3 +113,4 @@ volumes:
   database:
   uploads:
   caddy:
+  ollama:

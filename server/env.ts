@@ -926,6 +926,32 @@ export class Environment {
     this.toOptionalString(environment.SEARCH_PROVIDER) ?? "postgres";
 
   /**
+   * The base URL of an Ollama server that creates the embeddings for semantic
+   * search, for example "http://ollama:11434". Semantic search, and the
+   * search_passages MCP tool, are enabled when it is set and the database has
+   * the pgvector extension.
+   */
+  @IsOptional()
+  @IsUrl({
+    protocols: ["http", "https"],
+    require_protocol: true,
+    require_tld: false,
+  })
+  public EMBEDDINGS_URL = this.toOptionalString(
+    environment.EMBEDDINGS_URL
+      ? environment.EMBEDDINGS_URL.replace(/\/$/, "")
+      : undefined
+  );
+
+  /**
+   * The embedding model that the Ollama server runs. It must produce vectors
+   * of 1024 dimensions. Changing it indexes every document again.
+   */
+  @IsOptional()
+  public EMBEDDINGS_MODEL =
+    this.toOptionalString(environment.EMBEDDINGS_MODEL) ?? "bge-m3";
+
+  /**
    * The product name
    */
   @Public

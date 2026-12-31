@@ -27,7 +27,7 @@ import {
   buildSearchWhere,
   collectEqValues,
 } from "@server/models/helpers/Filters";
-import { sequelizeReadOnly } from "@server/storage/database";
+import { sequelize, sequelizeReadOnly } from "@server/storage/database";
 import { QueryHelper } from "@server/storage/QueryHelper";
 import type {
   SearchOptions,
@@ -76,6 +76,29 @@ export default class PostgresSearchProvider extends BaseSearchProvider {
    * The maximum length of a search query.
    */
   public static maxQueryLength = DocumentValidation.maxSearchQueryLength;
+
+  /**
+   * The language neutral text search configuration, which keeps every word
+   * without stemming and folds accents. Documents are indexed with it and with
+   * the English configuration.
+   */
+  public static readonly simpleConfig = "outline_simple";
+
+  /**
+   * Returns an SQL expression for the tsquery of a search, matching words as
+   * the English configuration stems them or as they are written in any
+   * language. A query that the English parser reduces to nothing, such as one
+   * made only of stop words, stays empty so that it matches no documents.
+   *
+   * @param value an SQL expression for the query in tsquery syntax, such as a
+   *   replacement or an escaped literal.
+   * @returns the SQL expression.
+   */
+  public static tsQuery(value: string): string {
+    const english = `to_tsquery('english', ${value})`;
+    const simple = `to_tsquery('${PostgresSearchProvider.simpleConfig}', ${value})`;
+    return `(CASE WHEN numnode(${english}) = 0 THEN ${english} ELSE ${english} || ${simple} END)`;
+  }
 
   /**
    * Cached regex pattern for single quotes to avoid recompilation.
@@ -658,9 +681,10 @@ export default class PostgresSearchProvider extends BaseSearchProvider {
     const order: Order = [];
 
     if (query) {
+      const tsQuery = PostgresSearchProvider.tsQuery(":query");
       const rankExpression = usePopularityBoost
-        ? `ts_rank("searchVector", to_tsquery('english', :query)) * (1 + 0.25 * LN(1 + COALESCE("popularityScore", 0)))`
-        : `ts_rank("searchVector", to_tsquery('english', :query))`;
+        ? `ts_rank("searchVector", ${tsQuery})::float8 * (1 + 0.25 * LN(1 + COALESCE("popularityScore", 0)))`
+        : `ts_rank("searchVector", ${tsQuery})::float8`;
 
       attributes.push([Sequelize.literal(rankExpression), "searchRanking"]);
       replacements["query"] = PostgresSearchProvider.webSearchQuery(query);
@@ -878,10 +902,8 @@ export default class PostgresSearchProvider extends BaseSearchProvider {
    * @returns the where condition.
    */
   private static buildTextMatch(query: string): WhereOptions<Document> {
-    const fullTextMatch = Sequelize.fn(
-      `"searchVector" @@ to_tsquery`,
-      "english",
-      Sequelize.literal(":query")
+    const fullTextMatch = Sequelize.literal(
+      `"searchVector" @@ ${PostgresSearchProvider.tsQuery(":query")}`
     );
     const terms = query.split(/\s+/).filter(Boolean);
     const identifiers = terms
@@ -900,19 +922,16 @@ export default class PostgresSearchProvider extends BaseSearchProvider {
       .join(" ");
 
     if (remainder) {
-      const remainderQuery = Sequelize.fn(
-        "to_tsquery",
-        "english",
-        PostgresSearchProvider.webSearchQuery(remainder)
+      const remainderQuery = PostgresSearchProvider.tsQuery(
+        sequelize.escape(PostgresSearchProvider.webSearchQuery(remainder))
       );
 
       // a remainder of only stop words gives an empty tsquery, which matches nothing.
-      conditions.push({
-        [Op.or]: [
-          Sequelize.fn(`"searchVector" @@`, remainderQuery),
-          Sequelize.where(Sequelize.fn("numnode", remainderQuery), 0),
-        ],
-      });
+      conditions.push(
+        Sequelize.literal(
+          `("searchVector" @@ ${remainderQuery} OR numnode(${remainderQuery}) = 0)`
+        )
+      );
     }
 
     return { [Op.or]: [fullTextMatch, { [Op.and]: conditions }] };
