@@ -1,5 +1,10 @@
 ARG APP_PATH=/opt/outline
-ARG BASE_IMAGE=outlinewiki/outline-base
+
+# The image that holds the built app, made from Dockerfile.base. It has no
+# default on purpose: a build that does not pass it fails, instead of copying
+# an outdated app from the upstream outlinewiki/outline-base image or a stale
+# local one. Build with deploy/build.sh, which builds the base and passes it.
+ARG BASE_IMAGE
 FROM ${BASE_IMAGE} AS base
 
 ARG APP_PATH

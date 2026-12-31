@@ -4,6 +4,6 @@
 set -e
 cd "$(dirname "$0")/.."
 TAG="${1:-outline:latest}"
-docker build -f Dockerfile.base -t outline-wiki-base:latest .
-docker build --build-arg BASE_IMAGE=outline-wiki-base:latest -t "$TAG" .
+docker build -f Dockerfile.base -t outline-base:latest .
+docker build --build-arg BASE_IMAGE=outline-base:latest -t "$TAG" .
 echo "Built $TAG"
